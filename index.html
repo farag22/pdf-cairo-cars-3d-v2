@@ -224,7 +224,7 @@ const STAGES=[
   {n:'الزحمة',           trips:7,  time:200, traffic:9},
   {n:'الدائري السريع',   trips:9,  time:200, traffic:11, mode:'coins', coinGoal:24},
   {n:'ليل القاهرة',      trips:12, time:230, traffic:12, night:true},
-  {n:'تحدي المحترفين',   trips:15, time:240, traffic:14, mode:'coins', coinGoal:36},
+  {n:'تحدي المحترفين',   trips:15, time:240, traffic:14, mode:'avoid', avoidKm:3.0},
   {n:'أسطورة الدائري',   trips:18, time:260, traffic:16}
 ];
 let unlocked=Math.min(+(localStorage.getItem('cc3d-unlocked')||1),STAGES.length);
@@ -793,6 +793,25 @@ for(let i=0;i<20;i++){
   m.userData={s:0,lat:0,on:false};
   coins.push(m);
 }
+const coneMat=new THREE.MeshLambertMaterial({color:0xff7a1a});
+const hazardGeo=mergeGeos([
+  xform(new THREE.ConeGeometry(.42,.95,10),0,.50,0),
+  xform(new THREE.BoxGeometry(.86,.10,.86),0,.05,0),
+  xform(new THREE.CylinderGeometry(.30,.30,.12,10),0,.62,0)
+]);
+const hazards=[];
+for(let i=0;i<16;i++){
+  const m=new THREE.Mesh(hazardGeo,coneMat);
+  m.visible=false; scene.add(m);
+  m.userData={s:0,lat:0,on:false};
+  hazards.push(m);
+}
+function hazardRespawn(m){
+  m.userData.s=S.s+rand(55,330);
+  m.userData.lat=rand(-HALF+1.2,HALF-1.2);
+  m.userData.on=true; m.visible=true;
+  placeObj(m,m.userData.s,m.userData.lat,0);
+}
 function coinRespawn(m){
   m.userData.s=S.s+rand(40,300);
   m.userData.lat=rand(-HALF+1.5,HALF-1.5);
@@ -829,6 +848,7 @@ const mm=el.minimap.getContext('2d');
 let toastT=0;
 function toast(m){ el.toast.textContent=m; el.toast.classList.add('show'); toastT=1.7; }
 function setMission(){
+  if(S.phase==='avoid'){ el.mission.innerHTML='اتجنّب الحواجز — فاضل <b>'+Math.max(0,Math.round(S.avoidKm*1000-S.dist))+'</b> متر'; return; }
   if(S.phase==='coins'){ el.mission.innerHTML='اجمع <b>'+S.coinGoal+'</b> عملة ذهبية — معاك '+S.coinGot+' · باقي '+(S.coinGoal-S.coinGot); return; }
   if(S.phase==='pickup') el.mission.innerHTML='اركب الراكب <b>'+(S.pickupLat>0?'على اليمين':'على الشمال')+'</b> — قرّب من الرصيف وهدّي تحت 20 كم/س';
   else el.mission.innerHTML='وصّل الراكب <b>للعلامة الذهبية</b> — '+Math.max(0,Math.round((S.dropS-S.s)))+' متر';
@@ -839,8 +859,8 @@ function updateHud(){
   el.cash.textContent=fmt(S.cash); el.health.style.width=clamp(S.health,0,100)+'%';
   const t=Math.max(0,Math.ceil(S.time)); el.timer.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
   el.place.textContent='أنت في: '+placeAt(S.s);
-  el.stage.textContent='مرحلة '+(S.stage+1)+' · '+(S.mode==='coins'?(S.coinGot+'/'+S.coinGoal):(S.drops+'/'+S.goal));
-  if(S.phase==='coins') setMission();
+  el.stage.textContent='مرحلة '+(S.stage+1)+' · '+(S.mode==='coins'?(S.coinGot+'/'+S.coinGoal):(S.mode==='avoid'?((S.dist/1000).toFixed(1)+'/'+S.avoidKm+' كم'):(S.drops+'/'+S.goal)));
+  if(S.phase==='coins'||S.phase==='avoid') setMission();
 }
 let bounds=null;
 function mapBounds(){
@@ -902,13 +922,16 @@ function startGame(idx){
   if(typeof idx==='number') stageIdx=clamp(idx,0,unlocked-1);
   const st=STAGES[stageIdx];
   S.stage=stageIdx; S.goal=st.trips; S.trafficN=st.traffic;
-  S.mode=st.mode||'trips'; S.coinGoal=st.coinGoal||0; S.coinGot=0;
+  S.mode=st.mode||'trips'; S.coinGoal=st.coinGoal||0; S.coinGot=0; S.avoidKm=st.avoidKm||0;
   setTimeOfDay(!!st.night);
   audioInit();
   S.running=true;S.paused=false;S.speed=0;S.lat=-3.3;S.cash=0;S.health=100;S.time=st.time;S.dist=0;S.drops=0;S.crashCd=0;S.shake=0;
   S.s=0; chunks.forEach((ch,i)=>{ch.userData.s0=i*CHUNK-CHUNK*.5; buildChunk(ch);});
   ensureTraffic(st.traffic); traffic.forEach(respawnCar);
+  hazards.forEach(h=>{h.visible=false;h.userData.on=false;});
+  coins.forEach(c=>{if(S.mode==='avoid'){c.visible=false;c.userData.on=false;}});
   if(S.mode==='coins'){ S.phase='coins'; pax.visible=false; drop.visible=false; }
+  else if(S.mode==='avoid'){ S.phase='avoid'; pax.visible=false; drop.visible=false; hazards.forEach(hazardRespawn); }
   else newPickup();
   coins.forEach(coinRespawn);
   peds.forEach(pedRespawn);
@@ -977,6 +1000,19 @@ function update(dt){
     }
   }
   S.crashCd-=dt;
+
+  // حواجز
+  if(S.mode==='avoid'){
+    for(const hz of hazards){
+      const u=hz.userData; if(!u.on) continue;
+      if(u.s<S.s-40){ hazardRespawn(hz); continue; }
+      if(S.crashCd<=0 && Math.abs(u.s-S.s)<3.2 && Math.abs(u.lat-S.lat)<1.9){
+        S.crashCd=1.0; S.health-=10; S.speed*=.5; S.shake=.6; crashSound(); toast('خبطت حاجز!'); hazardRespawn(hz);
+        if(S.health<=0){ S.health=0; updateHud(); return endGame('العربية باظت'); }
+      }
+    }
+    if(S.dist>=S.avoidKm*1000){ updateHud(); return endGame('',true); }
+  }
 
   // زباين
   for(const pd of peds){
