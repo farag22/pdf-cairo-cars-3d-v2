@@ -570,6 +570,10 @@ function quadGeo(zA,yA,wA,zB,yB,wB,flip){
   g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
   g.setIndex(idx); g.computeVertexNormals(); return g;
 }
+function loftSub(stations,N,scale,dy,dz,topScale){
+  const st=stations.map(s=>({z:s.z+dz,hw:s.hw*scale,yb:s.yb,yt:s.yt+dy}));
+  return loft(st,N,topScale||1);
+}
 function buildCarModel(t,simple){
   const B={paint:[],trim:[],chrome:[],glass:[],lampW:[],lampR:[],lampA:[],plate:[],sign:[]};
   const add=(k,g)=>B[k].push(g);
@@ -592,12 +596,14 @@ function buildCarModel(t,simple){
       const zc=sideZ0+seg*(i+0.5);
       const mid=(cabZ0+cabZ1)/2, half=(cabZ1-cabZ0)/2, u=(zc-mid)/half;
       const hwz=W/2*(0.94-0.07*Math.pow(Math.abs(u),3));
-      add('glass',boxGeo(.03,winH,seg*0.94,sx*(hwz+0.012),winY,zc));
+      add('glass',boxGeo(.03,winH,seg*1.06,sx*(hwz+0.012),winY,zc));
     }
   }
-  const ramp=(cabZ1-cabZ0)/2*0.38;
-  add('glass',quadGeo(cabZ1+0.015,belt+0.015,W*0.86, cabZ1-ramp+0.01,H-0.025,W*0.74,false));
-  add('glass',quadGeo(cabZ0-0.015,belt+0.015,W*0.84, cabZ0+ramp-0.01,H-0.025,W*0.72,true));
+  const cabAll=cabinStations(t), cabMid=(cabZ0+cabZ1)/2, cabHalf=(cabZ1-cabZ0)/2;
+  const rampSt=z=>Math.abs((z-cabMid)/cabHalf)>=0.615;
+  const fSt=cabAll.filter(s=>rampSt(s.z)&&s.z>cabMid), rSt=cabAll.filter(s=>rampSt(s.z)&&s.z<cabMid);
+  if(fSt.length>2) add('glass',loftSub(fSt,12,1.012,0.012,0.022,t.topScale));
+  if(rSt.length>2) add('glass',loftSub(rSt,12,1.012,0.012,-0.022,t.topScale));
   add('trim',boxGeo(W*0.62,(H-belt)*0.50,cabZ1-cabZ0-0.30,0,belt+0.14,(cabZ0+cabZ1)/2));
   add('trim',boxGeo(W*0.52,.16,.05,0,.60,zF-0.02));
   add('trim',boxGeo(W*0.94,.13,.10,0,.30,zF-0.05));
