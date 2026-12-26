@@ -171,6 +171,7 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
     <h1 style="font-size:30px" id="overtitle">خلص الوقت</h1>
     <div class="card">
       <div class="stats"><div><b id="ovcash">0</b>الدخل</div><div><b id="ovdrops">0</b>رحلات</div><div><b id="ovdist">0</b>كم</div></div>
+      <div id="ovextra" style="font-size:13px;color:#ffe07a;font-weight:800;text-align:center;margin-top:8px"></div>
       <div style="height:14px"></div>
       <button class="big" id="nextbtn">المرحلة الجاية</button>
       <div style="height:8px"></div>
@@ -298,7 +299,7 @@ function texSign(name,small){
 }
 const SIGN_CACHE={};
 function signTex(name,small){ const k=name+'|'+(small?1:0); if(!SIGN_CACHE[k]) SIGN_CACHE[k]=texSign(name,small); return SIGN_CACHE[k]; }
-const matAsphalt=new THREE.MeshLambertMaterial({map:texAsphalt(),side:THREE.DoubleSide});
+const matAsphalt=new THREE.MeshPhongMaterial({map:texAsphalt(),side:THREE.DoubleSide,shininess:70,specular:0x2a2f38});
 const matWhite=new THREE.MeshBasicMaterial({color:0xf0eee2,side:THREE.DoubleSide});
 const matMedian=new THREE.MeshLambertMaterial({color:0xc9c4b6,side:THREE.DoubleSide});
 const matWalk=new THREE.MeshLambertMaterial({color:0xb9b2a2,side:THREE.DoubleSide});
@@ -374,7 +375,7 @@ function buildChunk(ch){
   ch.add(new THREE.Mesh(stripGeo(s0,s1,-HALF-5.6,-HALF-1.6,0.14,STEP),matWalk));
   ch.add(new THREE.Mesh(wallGeo(s0,s1,HALF+1.4,0.85,STEP),matWall));
   ch.add(new THREE.Mesh(wallGeo(s0,s1,-HALF-1.4,0.85,STEP),matWall));
-  ch.add(new THREE.Mesh(stripGeo(s0,s1,-0.7,0.7,0.34,STEP),matMedian));
+  ch.add(new THREE.Mesh(stripGeo(s0,s1,-0.7,0.7,0.20,STEP),matMedian));
   const laneLat=[], inner=(HALF-1.2)/LANES;
   for(let k=1;k<LANES;k++){ laneLat.push(inner*k); laneLat.push(-inner*k); }
   const dashGeos=[];
@@ -479,6 +480,7 @@ function makeEnvCube(top,bot){
 let envDay=makeEnvCube('#7fa8dd','#e6b985');
 let envNight=makeEnvCube('#0b1224','#1d2740');
 let envNow=envDay;
+matAsphalt.envMap=envNow; matAsphalt.reflectivity=.15; matAsphalt.combine=THREE.MixOperation; matAsphalt.needsUpdate=true;
 function paint(c){
   const k=String(c);
   if(!paintCache[k]) paintCache[k]=new THREE.MeshPhongMaterial({color:c,shininess:120,specular:0x9aa4b2,
@@ -506,6 +508,7 @@ function swapEnv(night){
   for(const k in paintCache){ paintCache[k].envMap=envNow; paintCache[k].needsUpdate=true; }
   glassReal.envMap=envNow; glassReal.needsUpdate=true;
   chromeMat.envMap=envNow; chromeMat.needsUpdate=true;
+  matAsphalt.envMap=envNow; matAsphalt.needsUpdate=true;
 }
 
 const CARTYPES=[
@@ -730,7 +733,7 @@ function makeCar(){
 }
 const traffic=[];
 function respawnCar(g){
-  g.userData.s=S.s+rand(70,320); g.userData.lat=pick([-6.6,-3.3,3.3,6.6]); g.userData.speed=rand(8,20);
+  g.userData.s=S.s+rand(70,320); g.userData.lat=pick([-6.6,-3.3,3.3,6.6]); g.userData.laneT=g.userData.lat; g.userData.speed=rand(8,20);
   placeObj(g,g.userData.s,g.userData.lat,0);
 }
 function placeObj(o,s,lat,y){
@@ -750,6 +753,26 @@ function makePerson(){
   return g;
 }
 const pax=makePerson(); scene.add(pax);
+/* ====== زباين على الرصيف ====== */
+const pedMats=['#2f6fb5','#b5532b','#5c7d4c','#d6d0c3','#7a4b8f','#c94f4f','#3d8f8a'].map(c=>new THREE.MeshLambertMaterial({color:c}));
+const pedGeo=mergeGeos([
+  xform(new THREE.BoxGeometry(.40,.78,.28),0,.39,0),
+  xform(new THREE.BoxGeometry(.48,.60,.32),0,1.08,0),
+  xform(new THREE.SphereGeometry(.16,8,6),0,1.52,0)
+]);
+function makePed(){ return new THREE.Mesh(pedGeo,pick(pedMats)); }
+const peds=[];
+for(let i=0;i<10;i++){
+  const p=makePed(); scene.add(p);
+  p.userData={s:0,lat:0,dir:1,speed:1.4,ph:Math.random()*6.28};
+  peds.push(p);
+}
+function pedRespawn(p){
+  const u=p.userData;
+  u.s=S.s+rand(-10,320); u.dir=Math.random()<.5?1:-1; u.speed=rand(1.0,2.1);
+  u.lat=(Math.random()<.5?-1:1)*(HALF+rand(2.2,5.4));
+  placeObj(p,u.s,u.lat,0);
+}
 const paxBeam=new THREE.Mesh(new THREE.CylinderGeometry(.85,.85,11,10,1,true),new THREE.MeshBasicMaterial({color:0x39d98a,transparent:true,opacity:.14,depthWrite:false}));
 paxBeam.position.y=5.5; pax.add(paxBeam);
 const paxRing=new THREE.Mesh(new THREE.TorusGeometry(1.2,.1,6,20),new THREE.MeshBasicMaterial({color:0x39d98a}));
@@ -800,7 +823,7 @@ const crashSound=()=>tone(90,.28,'square',.16,-40);
 /* ====== HUD ====== */
 const el={hud:$('#hud'),speed:$('#speed'),cash:$('#cash'),health:$('#health'),timer:$('#timer'),place:$('#place'),
   mission:$('#mission'),toast:$('#toast'),start:$('#start'),pause:$('#pause'),over:$('#over'),minimap:$('#minimap'),
-  overtitle:$('#overtitle'),ovcash:$('#ovcash'),ovdrops:$('#ovdrops'),ovdist:$('#ovdist'),
+  overtitle:$('#overtitle'),ovcash:$('#ovcash'),ovdrops:$('#ovdrops'),ovdist:$('#ovdist'),ovextra:$('#ovextra'),
   bestcash:$('#bestcash'),bestdrop:$('#bestdrop'),stage:$('#stagebox'),stagerow:$('#stagerow'),nextbtn:$('#nextbtn')};
 const mm=el.minimap.getContext('2d');
 let toastT=0;
@@ -882,12 +905,13 @@ function startGame(idx){
   S.mode=st.mode||'trips'; S.coinGoal=st.coinGoal||0; S.coinGot=0;
   setTimeOfDay(!!st.night);
   audioInit();
-  S.running=true;S.paused=false;S.speed=0;S.lat=0;S.cash=0;S.health=100;S.time=st.time;S.dist=0;S.drops=0;S.crashCd=0;S.shake=0;
+  S.running=true;S.paused=false;S.speed=0;S.lat=-3.3;S.cash=0;S.health=100;S.time=st.time;S.dist=0;S.drops=0;S.crashCd=0;S.shake=0;
   S.s=0; chunks.forEach((ch,i)=>{ch.userData.s0=i*CHUNK-CHUNK*.5; buildChunk(ch);});
   ensureTraffic(st.traffic); traffic.forEach(respawnCar);
   if(S.mode==='coins'){ S.phase='coins'; pax.visible=false; drop.visible=false; }
   else newPickup();
   coins.forEach(coinRespawn);
+  peds.forEach(pedRespawn);
   el.start.classList.add('hidden'); el.over.classList.add('hidden'); el.pause.classList.add('hidden'); el.hud.classList.remove('hidden');
   toast('مرحلة '+(stageIdx+1)+': '+st.n);
   updateHud();
@@ -905,6 +929,7 @@ function endGame(reason,won){
   if(S.cash>S.best){S.best=S.cash;localStorage.setItem('cc3d-best',S.cash);}
   if(S.drops>S.bestDrops){S.bestDrops=S.drops;localStorage.setItem('cc3d-drops',S.drops);}
   wallet+=Math.max(0,Math.round(S.cash)); localStorage.setItem('cc3d-wallet',wallet);
+  if(el.ovextra) el.ovextra.textContent='عملات: '+(S.coins||0)+' · دخل الجولة: '+fmt(S.cash)+' ج.م · رصيدك: '+fmt(wallet)+' ج.م';
   el.bestcash.textContent=fmt(S.best); el.bestdrop.textContent=S.bestDrops;
   if(typeof paintCars==='function') paintCars();
   engineSound();
@@ -936,6 +961,14 @@ function update(dt){
   // المرور
   for(const t of traffic){
     const u=t.userData; u.s+=u.speed*dt;
+    if(u.laneT===undefined) u.laneT=u.lat;
+    if(Math.random()<dt*.10){
+      let nl=pick([-6.6,-3.3,3.3,6.6]);
+      if(Math.abs(nl-S.lat)<2.4&&u.s>S.s&&u.s-S.s<45) nl=u.lat;
+      u.laneT=nl;
+    }
+    u.lat+=(u.laneT-u.lat)*Math.min(1,dt*1.3);
+    if(u.s>S.s&&u.s-S.s<32&&Math.abs(u.lat-S.lat)<2.2) u.speed=Math.max(5,u.speed-7*dt);
     if(u.s<S.s-60||u.s>S.s+420) respawnCar(t); else placeObj(t,u.s,u.lat,0);
     if(u.full){ const near=Math.abs(u.s-S.s)<130; u.full.visible=near; u.simple.visible=!near; }
     if(S.crashCd<=0 && Math.abs(u.s-S.s)<4.4 && Math.abs(u.lat-S.lat)<1.9){
@@ -944,6 +977,16 @@ function update(dt){
     }
   }
   S.crashCd-=dt;
+
+  // زباين
+  for(const pd of peds){
+    const u=pd.userData;
+    u.s+=u.speed*u.dir*dt;
+    if(u.s<S.s-45||u.s>S.s+340){ pedRespawn(pd); continue; }
+    placeObj(pd,u.s,u.lat,0);
+    if(u.dir<0) pd.rotation.y+=Math.PI;
+    pd.position.y=Math.abs(Math.sin(performance.now()/165+u.ph))*.07;
+  }
 
   // عملات
   for(const m of coins){
