@@ -221,9 +221,9 @@ const STAGES=[
   {n:'تاكسي جديد',      trips:3,  time:180, traffic:5},
   {n:'وسط البلد',        trips:5,  time:180, traffic:7},
   {n:'الزحمة',           trips:7,  time:200, traffic:9},
-  {n:'الدائري السريع',   trips:9,  time:200, traffic:11},
+  {n:'الدائري السريع',   trips:9,  time:200, traffic:11, mode:'coins', coinGoal:24},
   {n:'ليل القاهرة',      trips:12, time:230, traffic:12, night:true},
-  {n:'تحدي المحترفين',   trips:15, time:240, traffic:14},
+  {n:'تحدي المحترفين',   trips:15, time:240, traffic:14, mode:'coins', coinGoal:36},
   {n:'أسطورة الدائري',   trips:18, time:260, traffic:16}
 ];
 let unlocked=Math.min(+(localStorage.getItem('cc3d-unlocked')||1),STAGES.length);
@@ -764,14 +764,14 @@ dropRing.rotation.x=-Math.PI/2; dropRing.position.y=.07; drop.add(dropRing);
 const coinMat=new THREE.MeshPhongMaterial({color:0xf6c21c,emissive:0x3a2600,shininess:150,specular:0xffffff});
 const coinGeo=new THREE.CylinderGeometry(.44,.44,.10,12); coinGeo.rotateX(Math.PI/2);
 const coins=[];
-for(let i=0;i<14;i++){
+for(let i=0;i<20;i++){
   const m=new THREE.Mesh(coinGeo,coinMat);
   m.visible=false; scene.add(m);
   m.userData={s:0,lat:0,on:false};
   coins.push(m);
 }
 function coinRespawn(m){
-  m.userData.s=S.s+rand(45,380);
+  m.userData.s=S.s+rand(40,300);
   m.userData.lat=rand(-HALF+1.5,HALF-1.5);
   m.userData.on=true; m.visible=true;
   placeObj(m,m.userData.s,m.userData.lat,.62);
@@ -806,6 +806,7 @@ const mm=el.minimap.getContext('2d');
 let toastT=0;
 function toast(m){ el.toast.textContent=m; el.toast.classList.add('show'); toastT=1.7; }
 function setMission(){
+  if(S.phase==='coins'){ el.mission.innerHTML='اجمع <b>'+S.coinGoal+'</b> عملة ذهبية — معاك '+S.coinGot+' · باقي '+(S.coinGoal-S.coinGot); return; }
   if(S.phase==='pickup') el.mission.innerHTML='اركب الراكب <b>'+(S.pickupLat>0?'على اليمين':'على الشمال')+'</b> — قرّب من الرصيف وهدّي تحت 20 كم/س';
   else el.mission.innerHTML='وصّل الراكب <b>للعلامة الذهبية</b> — '+Math.max(0,Math.round((S.dropS-S.s)))+' متر';
 }
@@ -815,7 +816,8 @@ function updateHud(){
   el.cash.textContent=fmt(S.cash); el.health.style.width=clamp(S.health,0,100)+'%';
   const t=Math.max(0,Math.ceil(S.time)); el.timer.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
   el.place.textContent='أنت في: '+placeAt(S.s);
-  el.stage.textContent='مرحلة '+(S.stage+1)+' · '+S.drops+'/'+S.goal;
+  el.stage.textContent='مرحلة '+(S.stage+1)+' · '+(S.mode==='coins'?(S.coinGot+'/'+S.coinGoal):(S.drops+'/'+S.goal));
+  if(S.phase==='coins') setMission();
 }
 let bounds=null;
 function mapBounds(){
@@ -843,7 +845,7 @@ function drawMinimap(){
 
 /* ====== إدخال ====== */
 const tgtTraffic=()=>Math.max(3,S.trafficN||Q.traffic);
-function ensureTraffic(n){ n=Math.max(3,n|0); while(traffic.length<n){const g=makeCar(pick(CCOL)); scene.add(g); respawnCar(g); traffic.push(g);} while(traffic.length>n){const g=traffic.pop(); scene.remove(g);} }
+function ensureTraffic(n){ n=Math.max(3,n|0); while(traffic.length<n){const g=makeCar(); scene.add(g); respawnCar(g); traffic.push(g);} while(traffic.length>n){const g=traffic.pop(); scene.remove(g);} }
 const input={left:false,right:false,gas:false,brake:false};
 const keyMap={ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right',ArrowUp:'gas',w:'gas',ArrowDown:'brake',s:'brake'};
 addEventListener('keydown',e=>{const k=keyMap[e.key]||keyMap[e.key.toLowerCase()]; if(k){input[k]=true;e.preventDefault();}
@@ -877,12 +879,14 @@ function startGame(idx){
   if(typeof idx==='number') stageIdx=clamp(idx,0,unlocked-1);
   const st=STAGES[stageIdx];
   S.stage=stageIdx; S.goal=st.trips; S.trafficN=st.traffic;
+  S.mode=st.mode||'trips'; S.coinGoal=st.coinGoal||0; S.coinGot=0;
   setTimeOfDay(!!st.night);
   audioInit();
   S.running=true;S.paused=false;S.speed=0;S.lat=0;S.cash=0;S.health=100;S.time=st.time;S.dist=0;S.drops=0;S.crashCd=0;S.shake=0;
   S.s=0; chunks.forEach((ch,i)=>{ch.userData.s0=i*CHUNK-CHUNK*.5; buildChunk(ch);});
   ensureTraffic(st.traffic); traffic.forEach(respawnCar);
-  newPickup();
+  if(S.mode==='coins'){ S.phase='coins'; pax.visible=false; drop.visible=false; }
+  else newPickup();
   coins.forEach(coinRespawn);
   el.start.classList.add('hidden'); el.over.classList.add('hidden'); el.pause.classList.add('hidden'); el.hud.classList.remove('hidden');
   toast('مرحلة '+(stageIdx+1)+': '+st.n);
@@ -948,7 +952,10 @@ function update(dt){
     m.rotation.y+=dt*3.2;
     if(Math.abs(u.s-S.s)<3.6 && Math.abs(u.lat-S.lat)<2.2){
       S.cash+=5; S.coins=(S.coins||0)+1; coinSound(); coinRespawn(m);
-      if(S.coins%5===0){ toast('+5 ج.م — '+S.coins+' عملة'); updateHud(); }
+      if(S.mode==='coins'){
+        S.coinGot++; updateHud();
+        if(S.coinGot>=S.coinGoal){ return endGame('',true); }
+      } else if(S.coins%5===0){ toast('+5 ج.م — '+S.coins+' عملة'); updateHud(); }
     }
   }
 
