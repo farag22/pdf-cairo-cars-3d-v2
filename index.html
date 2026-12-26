@@ -39,7 +39,7 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
 #timer{padding:6px 14px;font-size:15px;font-weight:800;min-width:74px;text-align:center}
 #pausebtn{position:absolute;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;pointer-events:auto}
 #pausebtn i{display:block;width:5px;height:16px;background:#fff;border-radius:2px;box-shadow:9px 0 0 #fff;margin-right:9px}
-#toast{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:12px 22px;font-size:17px;font-weight:800;opacity:0;transition:opacity .25s;white-space:nowrap}
+#toast{position:absolute;top:46%;left:50%;transform:translate(-50%,-50%);padding:11px 20px;font-size:16px;font-weight:800;color:#fff8e2;background:rgba(8,11,18,.80);border:1px solid rgba(246,194,28,.35);border-radius:14px;box-shadow:0 10px 26px rgba(0,0,0,.55);opacity:0;transition:opacity .25s;white-space:nowrap}
 #toast.show{opacity:1}
 
 /* ---------- controls ---------- */
@@ -264,7 +264,7 @@ const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,
   fragmentShader:'varying vec3 vP; uniform vec3 top; uniform vec3 bottom; void main(){float h=clamp(normalize(vP).y*.5+.5,0.,1.); gl_FragColor=vec4(mix(bottom,top,pow(h,.33)),1.0);}'});
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(900,20,14),skyMat));
 const DAY={top:[.17,.31,.62],bottom:[1.0,.74,.44],fog:'#e9c39a',bg:'#f3b464',hs:0xfff4e4,hg:0x6f6455,hi:.66,sc:0xfff2dc,si:1.32};
-const NIGHT={top:[.015,.03,.10],bottom:[.09,.13,.24],fog:'#1b2334',bg:'#0a0f1c',hs:0x3a4a70,hg:0x141820,hi:.46,sc:0x8fa6d8,si:.40};
+const NIGHT={top:[.012,.022,.075],bottom:[.17,.15,.20],fog:'#1e2536',bg:'#0a0f1c',hs:0x4d6090,hg:0x1c2230,hi:.60,sc:0x9fb4e0,si:.52};
 function setTimeOfDay(night){
   const c=night?NIGHT:DAY;
   skyMat.uniforms.top.value.set(c.top[0],c.top[1],c.top[2]);
@@ -273,6 +273,8 @@ function setTimeOfDay(night){
   hemi.color.setHex(c.hs); hemi.groundColor.setHex(c.hg); hemi.intensity=c.hi;
   sun.color.setHex(c.sc); sun.intensity=c.si;
   swapEnv(!!night);
+  NIGHTNOW=!!night; carFx.visible=NIGHTNOW;
+  scene.traverse(o=>{ if(o.userData&&o.userData.night) o.visible=NIGHTNOW; });
 }
 
 /* ====== خامات ====== */
@@ -395,8 +397,40 @@ function mergeChunk(ch){
     }catch(e){ }
   }
 }
+/* ====== إضاءة الليل ====== */
+function texRadial(inner,mid){
+  const [c,g]=cvs(128,128), gr=g.createRadialGradient(64,64,0,64,64,64);
+  gr.addColorStop(0,inner); gr.addColorStop(.4,mid); gr.addColorStop(1,'rgba(255,220,150,0)');
+  g.fillStyle=gr; g.fillRect(0,0,128,128);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; return t;
+}
+function texBeam(){
+  const [c,g]=cvs(64,256), gr=g.createLinearGradient(0,0,0,256);
+  gr.addColorStop(0,'rgba(255,236,190,0)'); gr.addColorStop(.3,'rgba(255,238,192,.20)'); gr.addColorStop(.7,'rgba(255,244,208,.62)'); gr.addColorStop(1,'rgba(255,252,232,1)');
+  g.fillStyle=gr; g.fillRect(0,0,64,256);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; return t;
+}
+const glowTex=texRadial('rgba(255,248,220,1)','rgba(255,226,150,.34)');
+const lampGlowMat=new THREE.MeshBasicMaterial({map:glowTex,transparent:true,opacity:.95,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false});
+const redGlowMat=new THREE.MeshBasicMaterial({map:glowTex,color:0xff3a24,transparent:true,opacity:.55,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false});
+let NIGHTNOW=false;
+// كشافات العربية والفوانيس الخلفية
+const carFx=new THREE.Group(); scene.add(carFx); carFx.visible=false;
+const beamWideMat=lampGlowMat.clone(); beamWideMat.opacity=.45;
+const beamHotMat=lampGlowMat.clone(); beamHotMat.opacity=.85;
+const beamGeo=new THREE.PlaneGeometry(12,28); beamGeo.rotateX(-Math.PI/2); beamGeo.translate(0,0.075,2.2+14);
+const beamMesh=new THREE.Mesh(beamGeo,beamWideMat); beamMesh.renderOrder=4; carFx.add(beamMesh);
+const hotGeo=new THREE.PlaneGeometry(3.6,17); hotGeo.rotateX(-Math.PI/2); hotGeo.translate(0,0.08,2.2+8.5);
+const hotMesh=new THREE.Mesh(hotGeo,beamHotMat); hotMesh.renderOrder=5; carFx.add(hotMesh);
+const headGlowGeo=new THREE.PlaneGeometry(1.6,1.6), tailGlowGeo=new THREE.PlaneGeometry(1.05,0.66);
+for(const sx of [-1,1]){
+  const hg=new THREE.Mesh(headGlowGeo,lampGlowMat); hg.position.set(sx*0.62,0.68,2.30); carFx.add(hg);
+  const tg=new THREE.Mesh(tailGlowGeo,redGlowMat); tg.position.set(sx*0.62,0.74,-2.32); carFx.add(tg);
+}
+
 function buildChunk(ch){
   while(ch.children.length) ch.remove(ch.children[0]);
+  const nightGeos=[];
   const s0=ch.userData.s0, s1=s0+CHUNK;
   const road=new THREE.Mesh(stripGeo(s0,s1,-HALF,HALF,0.01,STEP),matAsphalt);
   road.receiveShadow=true; ch.add(road);
@@ -456,6 +490,9 @@ function buildChunk(ch){
       const head=new THREE.Mesh(BOX,lampHeadMat);
       head.scale.set(.5,.2,.9); head.position.set(arm.position.x-p.nx*side*1.1,7.0,arm.position.z+p.ny*side*1.1);
       ch.add(pole); ch.add(arm); ch.add(head);
+      const hx=head.position.x, hy=head.position.y, hz=head.position.z;
+      const gl=new THREE.PlaneGeometry(2.9,2.9); gl.translate(hx,hy,hz); nightGeos.push(gl);
+      const pool=new THREE.PlaneGeometry(13,13); pool.rotateX(-Math.PI/2); pool.translate(hx,0.07,hz); nightGeos.push(pool);
     }
     if(Math.random()<.55){
       const s=s0+rand(20,CHUNK-20), p=sampleAt(s), off=HALF+rand(9,13);
@@ -485,6 +522,7 @@ function buildChunk(ch){
     const bd=new THREE.Mesh(new THREE.PlaneGeometry(2.8,1.4),new THREE.MeshBasicMaterial({map:signTex(placeAt(sm),true),side:THREE.DoubleSide}));
     bd.position.set(p.x+p.nx*off,3.4,-(p.y+p.ny*off)); bd.rotation.y=yaw+Math.PI; ch.add(bd);
   }
+  if(nightGeos.length){ const gm=new THREE.Mesh(mergeGeos(nightGeos),lampGlowMat); gm.userData.night=true; gm.visible=NIGHTNOW; gm.renderOrder=3; ch.add(gm); }
   mergeChunk(ch);
 }
 
@@ -1103,6 +1141,8 @@ function update(dt){
   car.position.copy(carPos);
   car.rotation.y=Math.atan2(p.dx,-p.dy)-steer*.05;
   car.rotation.z=-steer*.035;
+  if(carFx){ carFx.position.copy(car.position); carFx.rotation.set(0,car.rotation.y,0);
+    redGlowMat.opacity=(input.brake||input.down)?1:.5; }
   for(const w of wheels) w.rotation.x-=S.speed*dt/.42;
   S.shake=Math.max(0,S.shake-dt*1.6);
   const shx=S.shake>0?rand(-1,1)*S.shake*.9:0, shy=S.shake>0?rand(-1,1)*S.shake*.5:0;
@@ -1258,7 +1298,7 @@ function frame(now){
   renderer.render(scene,camera);
 }
 requestAnimationFrame(frame);
-try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt,startGame,endGame,STAGES,paintStages,setTimeOfDay,setPlayerCar,CARTYPES,paintCars,buildCarModel,THREE};}catch(e){}
+try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt,startGame,endGame,STAGES,paintStages,setTimeOfDay,setPlayerCar,CARTYPES,paintCars,buildCarModel,THREE,carFx,beamMesh,hotMesh};}catch(e){}
 </script>
 </body>
 </html>
