@@ -604,10 +604,7 @@ function buildCarModel(t,simple){
     .map(st=>({z:st.z,hw:st.hw*1.010,yb:belt+0.030,yt:Math.max(belt+0.11,st.yt-0.030)}));
   if(gst.length>2) add('glass',loft(gst,14,t.topScale,false));
   for(const sx of [-1,1]){
-    const bpZ=sideMid+0.18;
-    const bpS=cabAllS.reduce((a,b)=>Math.abs(b.z-bpZ)<Math.abs(a.z-bpZ)?b:a);
-    const bpY1=Math.max(belt+0.16,bpS.yt-0.05), bpH=bpY1-(belt+0.03);
-    add('trim',boxGeo(.028,bpH,.055,sx*(bpS.hw*0.985),belt+0.03+bpH/2,bpZ));
+    // B pillar omitted: the glass shell already reads as one greenhouse
   }
   add('cabin',boxGeo(W*0.62,(H-belt)*0.52,cabZ1-cabZ0-0.26,0,belt+0.15,(cabZ0+cabZ1)/2));
   add('trim',boxGeo(W*0.44,.15,.05,0,.62,zF-0.012));
