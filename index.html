@@ -524,6 +524,20 @@ function bodyShape(pts,wz,r){
   sh.closePath();
   return sh;
 }
+function taper(geo,width,ymax,taperTop){
+  const pos=geo.attributes.position, n=pos.count;
+  let zmax=0; for(let i=0;i<n;i++) zmax=Math.max(zmax,Math.abs(pos.getZ(i)));
+  for(let i=0;i<n;i++){
+    const y=pos.getY(i), z=pos.getZ(i), x=pos.getX(i);
+    const t=clamp(y/ymax,0,1);
+    let k=1-taperTop*Math.pow(t,1.7)-.06*Math.pow(1-t,3);
+    const zn=Math.abs(z)/(zmax||1);
+    if(zn>.72) k*=1-.16*Math.pow((zn-.72)/.28,1.8);
+    pos.setX(i,x*k);
+  }
+  pos.needsUpdate=true; geo.computeVertexNormals();
+  return geo;
+}
 function profileGeo(pts,width,bevel,arches){
   const sh=arches? bodyShape(pts,arches[0],arches[1]) : (function(){
     const s2=new THREE.Shape();
@@ -546,7 +560,9 @@ function buildCarModel(t,simple){
   const B={paint:[],trim:[],chrome:[],glass:[],lampW:[],lampR:[],lampA:[],plate:[],sign:[]};
   const add=(k,g)=>B[k].push(g);
   const W=t.width, cw=t.cabinW;
-  add('paint',profileGeo(t.body,W,.11,[t.wz,t.wheelR+.055]));
+  const bodyG=profileGeo(t.body,W,.14,[t.wz,t.wheelR+.12]);
+  taper(bodyG,W,Math.max(...t.body.map(q=>q[1])),.16);
+  add('paint',bodyG);
   add('glass',profileGeo(t.cabin,cw,.035));
   const roofFront=-t.cabin[1][0], roofBack=-t.cabin[2][0];
   add('paint',boxGeo(cw-.02,.07,Math.abs(roofBack-roofFront)*1.02,0,t.cabin[1][1]+.03,(roofFront+roofBack)/2));
@@ -581,7 +597,7 @@ function buildCarModel(t,simple){
       add('chrome',boxGeo(.05,.07,.24,sx*(W/2+.01),.80,-.30));
       add('chrome',boxGeo(.05,.07,.24,sx*(W/2+.01),.80,.52));
       for(const sz of [-1,1]){
-        add('trim',xform(new THREE.TorusGeometry(t.wheelR+.06,.05,4,9,Math.PI),sx*(W/2-.02),t.wheelR+.02,sz*t.wz,0,Math.PI/2,0));
+        add('trim',xform(new THREE.CylinderGeometry(t.wheelR+.075,t.wheelR+.075,t.wheelW+.22,12,1,true,Math.PI,Math.PI),sx*(W/2-.13),t.wheelR,sz*t.wz,0,0,Math.PI/2));
       }
     }
   }
@@ -605,7 +621,11 @@ function buildCarModel(t,simple){
   const blob=new THREE.Mesh(new THREE.PlaneGeometry(W*1.45,W*2.7),new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false}));
   blob.rotation.x=-Math.PI/2; blob.position.y=.04; g.add(blob);
   const wheels=[];
-  const tireG=xform(new THREE.CylinderGeometry(t.wheelR,t.wheelR,t.wheelW,16),0,0,0,0,0,Math.PI/2);
+  const tireG=mergeGeos([
+    xform(new THREE.CylinderGeometry(t.wheelR*.94,t.wheelR*.94,t.wheelW*.86,18),0,0,0,0,0,Math.PI/2),
+    xform(new THREE.TorusGeometry(t.wheelR*.80,t.wheelR*.20,6,18),t.wheelW*.40,0,0,0,Math.PI/2,0),
+    xform(new THREE.TorusGeometry(t.wheelR*.80,t.wheelR*.20,6,18),-t.wheelW*.40,0,0,0,Math.PI/2,0)
+  ]);
   const rimW=t.wheelW*1.02;
   const rimG=xform(new THREE.CylinderGeometry(t.wheelR*.53,t.wheelR*.53,rimW,14),0,0,0,0,0,Math.PI/2);
   const hubG=xform(new THREE.CylinderGeometry(t.wheelR*.16,t.wheelR*.16,rimW*1.2,8),0,0,0,0,0,Math.PI/2);
@@ -620,7 +640,7 @@ function buildCarModel(t,simple){
     const one=new THREE.Group();
     one.add(new THREE.Mesh(tireG,tireMat));
     one.add(new THREE.Mesh(rimGeo,rimMat));
-    one.position.set(sx*(W/2-.09),t.wheelR,sz*t.wz);
+    one.position.set(sx*(W/2-.13),t.wheelR,sz*t.wz);
     g.add(one); wheels.push(one);
   }
   return {group:g,wheels};
