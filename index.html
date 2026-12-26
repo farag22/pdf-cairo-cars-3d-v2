@@ -39,6 +39,7 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
 #toast.show{opacity:1}
 
 /* ---------- controls ---------- */
+#stagebox{position:absolute;left:calc(12px + env(safe-area-inset-left));bottom:calc(212px + env(safe-area-inset-bottom));padding:6px 12px;font-size:13px;color:#ffe07a;font-weight:700;white-space:nowrap}
 #controls{direction:ltr;position:absolute;inset:auto 0 0 0;height:190px;pointer-events:none;padding:0 calc(14px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));display:flex;justify-content:space-between;align-items:flex-end}
 #steer{display:flex;gap:14px;pointer-events:auto;direction:ltr}
 #pedals{display:flex;flex-direction:column;gap:10px;align-items:center;pointer-events:auto;direction:ltr}
@@ -62,6 +63,8 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
 .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .chip{padding:9px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);font-size:14px;font-weight:700;color:#e8ecf4}
 .chip.sel{background:#f6c21c;color:#191400;border-color:#ffe07a}
+.chip.locked{opacity:.38}
+.chip.stage{min-width:44px;padding:9px 12px}
 .big{width:100%;padding:16px;border:0;border-radius:14px;background:linear-gradient(180deg,#ffd35a,#eab308);color:#1b1500;font-size:20px;font-weight:900;font-family:inherit;box-shadow:0 12px 28px rgba(234,179,8,.28)}
 .ghost{width:100%;padding:13px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.2);color:#fff;font-size:16px;font-weight:700;font-family:inherit}
 .lbl{font-size:12px;color:#9aa4b4;text-align:center;margin:4px 0 -2px}
@@ -82,7 +85,7 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
       <div id="leftcol">
         <div class="panel" id="speedbox"><div id="speed">0</div><div id="speedlbl">كم/س</div></div>
         <div class="panel" id="timer">3:00</div>
-        <div class="panel" id="place" style="padding:5px 12px;font-size:12.5px;color:#cfd6e2;white-space:nowrap">أنت في: الطريق الدائري</div>
+                <div class="panel" id="place" style="padding:5px 12px;font-size:12.5px;color:#cfd6e2;white-space:nowrap">أنت في: الطريق الدائري</div>
       </div>
       <div id="rightcol">
         <div class="panel" id="cashbox"><span class="coin"></span><span id="cash">0</span><span style="font-size:12px;color:#9aa4b4">ج.م</span></div>
@@ -92,6 +95,7 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
     </div>
     <div id="pausebtn" class="panel"><i></i></div>
     <div id="mission" class="panel">اركب أول راكب</div>
+    <div id="stagebox" class="panel">مرحلة 1 · 0/3</div>
     <div id="toast" class="panel"></div>
     <div id="controls">
       <div id="steer">
@@ -109,6 +113,9 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
   <div id="start" class="overlay">
     <h1>عربيات القاهرة<span>الطريق الدائري الحقيقي — خريطة من OpenStreetMap</span></h1>
     <div class="card">
+      <div class="lbl">المرحلة</div>
+      <div class="row" id="stagerow"></div>
+      <div style="height:10px"></div>
       <div class="lbl">مستوى الرسوم</div>
       <div class="row" id="qrow">
         <div class="chip" data-q="low">خفيف</div>
@@ -147,6 +154,8 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
     <div class="card">
       <div class="stats"><div><b id="ovcash">0</b>الدخل</div><div><b id="ovdrops">0</b>رحلات</div><div><b id="ovdist">0</b>كم</div></div>
       <div style="height:14px"></div>
+      <button class="big" id="nextbtn">المرحلة الجاية</button>
+      <div style="height:8px"></div>
       <button class="big" id="againbtn">جولة تانية</button>
       <div style="height:8px"></div>
       <button class="ghost" id="menubtn">القائمة الرئيسية</button>
@@ -190,7 +199,20 @@ const QUAL={
   med: {pixelRatio:1.5,shadows:true,  fogFar:520, props:10, traffic:8, aa:true},
   high:{pixelRatio:2,  shadows:true,  fogFar:700, props:14, traffic:11,aa:true}
 };
-const S={quality:localStorage.getItem('cc3d-q')||'med', sound:localStorage.getItem('cc3d-sound')!=='0',
+const STAGES=[
+  {n:'تاكسي جديد',      trips:3,  time:180, traffic:5},
+  {n:'وسط البلد',        trips:5,  time:180, traffic:7},
+  {n:'الزحمة',           trips:7,  time:200, traffic:9},
+  {n:'الدائري السريع',   trips:9,  time:200, traffic:11},
+  {n:'ليل القاهرة',      trips:12, time:230, traffic:12},
+  {n:'تحدي المحترفين',   trips:15, time:240, traffic:14},
+  {n:'أسطورة الدائري',   trips:18, time:260, traffic:16}
+];
+let unlocked=Math.min(+(localStorage.getItem('cc3d-unlocked')||1),STAGES.length);
+let stageIdx=Math.min(unlocked-1,STAGES.length-1);
+const isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||Math.min(innerWidth,innerHeight)<560;
+const S={quality:localStorage.getItem('cc3d-q')||(isMobile?'low':'med'), sound:localStorage.getItem('cc3d-sound')!=='0',
+  stage:0,goal:3,trafficN:5,
   running:false,paused:false,s:0,speed:0,lat:0,cash:0,health:100,time:180,dist:0,drops:0,
   phase:'pickup',pickupS:150,dropS:400,crashCd:0,shake:0,
   best:+(localStorage.getItem('cc3d-best')||0), bestDrops:+(localStorage.getItem('cc3d-drops')||0)};
@@ -355,7 +377,7 @@ function buildChunk(ch){
     }
   }
   // لوحات الطريق: هويس كبير عند حدود كل منطقة + لوحة صغيرة كل ~450 متر
-  for(let gs=Math.ceil(s0/1200)*1200; gs<s1; gs+=1200){
+  for(let gs=Math.ceil((s0-600)/1200)*1200+600; gs<s1; gs+=1200){
     const p=sampleAt(gs), yaw=Math.atan2(p.dx,-p.dy), gname=placeAt(gs);
     for(const side of [-1,1]){
       const pole=new THREE.Mesh(new THREE.CylinderGeometry(.16,.2,7.4,6),poleMat);
@@ -392,6 +414,9 @@ const chromeMat=new THREE.MeshPhongMaterial({color:0xc6cbd3,shininess:140,specul
 const trimMat=new THREE.MeshLambertMaterial({color:0x1b1f26});
 const lampWhite=new THREE.MeshBasicMaterial({color:0xfff3cf});
 const lampRed=new THREE.MeshBasicMaterial({color:0xd32020});
+const shadowTex=(()=>{const [c,g2]=cvs(64,64);const gr=g2.createRadialGradient(32,32,3,32,32,31);
+  gr.addColorStop(0,'rgba(0,0,0,.5)');gr.addColorStop(.55,'rgba(0,0,0,.28)');gr.addColorStop(1,'rgba(0,0,0,0)');
+  g2.fillStyle=gr;g2.fillRect(0,0,64,64);const t=new THREE.CanvasTexture(c);return t;})();
 
 const BODY_PROFILE=[[-2.20,.26],[-2.18,.62],[-1.95,.76],[-1.10,.86],[-.62,.90],[.90,.90],[1.70,.86],[2.10,.78],[2.20,.34],[1.80,.20],[-1.80,.20]];
 const GLASS_PROFILE=[[-.95,.88],[-.30,1.36],[.70,1.38],[1.30,.90]];
@@ -427,6 +452,22 @@ function buildCar(color,taxi){
   const pf=new THREE.Mesh(new THREE.BoxGeometry(.44,.12,.03),plateMat); pf.position.set(0,.45,-2.19); g.add(pf);
   const pr=pf.clone(); pr.position.z=2.19; g.add(pr);
   if(taxi){ const sign=new THREE.Mesh(new THREE.BoxGeometry(.46,.14,.22),new THREE.MeshBasicMaterial({color:0xf6c21c})); sign.position.set(0,1.44,-.10); g.add(sign); }
+  // ظل ناعم تحت العربية
+  const blob=new THREE.Mesh(new THREE.PlaneGeometry(2.7,5.1),new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false}));
+  blob.rotation.x=-Math.PI/2; blob.position.y=.04; g.add(blob);
+  // رفارف العجل + خطوط الأبواب + مقابض
+  for(const sx of [-1,1]){
+    for(const sz of [-1,1]){
+      const arch=new THREE.Mesh(new THREE.TorusGeometry(.45,.07,4,9,Math.PI),trimMat);
+      arch.position.set(sx*.90,.41,sz*1.42); arch.rotation.y=Math.PI/2; g.add(arch);
+    }
+    for(const dz of [-.18,.92]){
+      const seam=new THREE.Mesh(new THREE.BoxGeometry(.02,.44,.02),trimMat);
+      seam.position.set(sx*.938,.62,dz); g.add(seam);
+    }
+    const handle=new THREE.Mesh(new THREE.BoxGeometry(.03,.05,.2),chromeMat);
+    handle.position.set(sx*.945,.80,.34); g.add(handle);
+  }
   const wheels=[];
   for(const sx of [-1,1]) for(const sz of [-1,1]){
     const t=new THREE.Mesh(new THREE.CylinderGeometry(.40,.40,.30,14),tireMat);
@@ -502,7 +543,7 @@ const crashSound=()=>tone(90,.28,'square',.16,-40);
 const el={hud:$('#hud'),speed:$('#speed'),cash:$('#cash'),health:$('#health'),timer:$('#timer'),place:$('#place'),
   mission:$('#mission'),toast:$('#toast'),start:$('#start'),pause:$('#pause'),over:$('#over'),minimap:$('#minimap'),
   overtitle:$('#overtitle'),ovcash:$('#ovcash'),ovdrops:$('#ovdrops'),ovdist:$('#ovdist'),
-  bestcash:$('#bestcash'),bestdrop:$('#bestdrop')};
+  bestcash:$('#bestcash'),bestdrop:$('#bestdrop'),stage:$('#stagebox'),stagerow:$('#stagerow'),nextbtn:$('#nextbtn')};
 const mm=el.minimap.getContext('2d');
 let toastT=0;
 function toast(m){ el.toast.textContent=m; el.toast.classList.add('show'); toastT=1.7; }
@@ -516,6 +557,7 @@ function updateHud(){
   el.cash.textContent=fmt(S.cash); el.health.style.width=clamp(S.health,0,100)+'%';
   const t=Math.max(0,Math.ceil(S.time)); el.timer.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
   el.place.textContent='أنت في: '+placeAt(S.s);
+  el.stage.textContent='مرحلة '+(S.stage+1)+' · '+S.drops+'/'+S.goal;
 }
 let bounds=null;
 function mapBounds(){
@@ -542,6 +584,8 @@ function drawMinimap(){
 }
 
 /* ====== إدخال ====== */
+const tgtTraffic=()=>Math.max(3,S.trafficN||Q.traffic);
+function ensureTraffic(n){ n=Math.max(3,n|0); while(traffic.length<n){const g=makeCar(pick(CCOL)); scene.add(g); respawnCar(g); traffic.push(g);} while(traffic.length>n){const g=traffic.pop(); scene.remove(g);} }
 const input={left:false,right:false,gas:false,brake:false};
 const keyMap={ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right',ArrowUp:'gas',w:'gas',ArrowDown:'brake',s:'brake'};
 addEventListener('keydown',e=>{const k=keyMap[e.key]||keyMap[e.key.toLowerCase()]; if(k){input[k]=true;e.preventDefault();}
@@ -571,20 +615,28 @@ function newDrop(){
   setMission();
 }
 window.G={S,input:null,car:null};
-function startGame(){
+function startGame(idx){
+  if(typeof idx==='number') stageIdx=clamp(idx,0,unlocked-1);
+  const st=STAGES[stageIdx];
+  S.stage=stageIdx; S.goal=st.trips; S.trafficN=st.traffic;
   audioInit();
-  S.running=true;S.paused=false;S.speed=0;S.lat=0;S.cash=0;S.health=100;S.time=180;S.dist=0;S.drops=0;S.crashCd=0;S.shake=0;
+  S.running=true;S.paused=false;S.speed=0;S.lat=0;S.cash=0;S.health=100;S.time=st.time;S.dist=0;S.drops=0;S.crashCd=0;S.shake=0;
   S.s=0; chunks.forEach((ch,i)=>{ch.userData.s0=i*CHUNK-CHUNK*.5; buildChunk(ch);});
-  traffic.forEach(respawnCar);
+  ensureTraffic(st.traffic); traffic.forEach(respawnCar);
   newPickup();
   el.start.classList.add('hidden'); el.over.classList.add('hidden'); el.pause.classList.add('hidden'); el.hud.classList.remove('hidden');
-  toast('يلا بينا — الدائري قدامك');
+  toast('مرحلة '+(stageIdx+1)+': '+st.n);
   updateHud();
 }
 function togglePause(){ if(!S.running)return; S.paused=!S.paused; el.pause.classList.toggle('hidden',!S.paused); engineSound(); }
-function endGame(reason){
+function endGame(reason,won){
   S.running=false; S.paused=false; el.hud.classList.add('hidden'); el.over.classList.remove('hidden');
-  el.overtitle.textContent=reason; el.ovcash.textContent=fmt(S.cash); el.ovdrops.textContent=S.drops;
+  if(won){
+    el.overtitle.textContent='خلصت مرحلة '+(S.stage+1)+' ✓';
+    if(unlocked<S.stage+2){ unlocked=Math.min(S.stage+2,STAGES.length); localStorage.setItem('cc3d-unlocked',unlocked); }
+    el.nextbtn.classList.toggle('hidden',!(S.stage+1<STAGES.length));
+    paintStages();
+  } else { el.overtitle.textContent=reason; el.nextbtn.classList.add('hidden'); } el.ovcash.textContent=fmt(S.cash); el.ovdrops.textContent=S.drops;
   el.ovdist.textContent=(S.dist/1000).toFixed(1);
   if(S.cash>S.best){S.best=S.cash;localStorage.setItem('cc3d-best',S.cash);}
   if(S.drops>S.bestDrops){S.bestDrops=S.drops;localStorage.setItem('cc3d-drops',S.drops);}
@@ -638,6 +690,7 @@ function update(dt){
       const km=Math.max(.1,(S.dist-S.pickupDist)/1000);
       const fare=14+Math.round(km*38);
       S.cash+=fare; S.drops++; S.time+=12; cashSound();
+      if(S.drops>=S.goal){ updateHud(); return endGame('',true); }
       toast('+'+fare+' ج.م — رحلة رقم '+S.drops+' (+12 ثانية)'); newPickup();
     } else if(S.s>S.dropS+25){ toast('فاتك النزول'); newPickup(); }
   }
@@ -673,16 +726,31 @@ function setQuality(q){
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,Q.pixelRatio));
   renderer.shadowMap.enabled=Q.shadows; sun.castShadow=Q.shadows; scene.fog.far=Q.fogFar;
   chunks.forEach(buildChunk);
-  while(traffic.length<Q.traffic){const g=makeCar(pick(CCOL)); scene.add(g); respawnCar(g); traffic.push(g);}
+  while(traffic.length<tgtTraffic()){const g=makeCar(pick(CCOL)); scene.add(g); respawnCar(g); traffic.push(g);}
   while(traffic.length>Q.traffic){const g=traffic.pop(); scene.remove(g);}
   document.querySelectorAll('#qrow .chip, #qrow2 .chip').forEach(c=>c.classList.toggle('sel',c.dataset.q===q));
 }
 function resize(){ renderer.setSize(innerWidth,innerHeight,false); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize',resize);
-$('#playbtn').addEventListener('click',()=>{audioInit();startGame();});
+function paintStages(){
+  el.stagerow.innerHTML='';
+  for(let i=0;i<STAGES.length;i++){
+    const d=document.createElement('div');
+    d.className='chip stage'+(i===stageIdx?' sel':'')+(i>=unlocked?' locked':'');
+    d.textContent=String(i+1);
+    if(i>=unlocked) d.title='اتفتح بعد ما تخلص اللي قبلها';
+    if(i<unlocked) d.addEventListener('click',()=>{stageIdx=i;paintStages();});
+    el.stagerow.appendChild(d);
+  }
+  const st=STAGES[stageIdx];
+  document.querySelector('#playbtn').textContent='ابدأ مرحلة '+(stageIdx+1)+' — '+st.n;
+}
+paintStages();
+$('#playbtn').addEventListener('click',()=>{audioInit();startGame(stageIdx);});
+$('#nextbtn').addEventListener('click',()=>{startGame(Math.min(stageIdx+1,STAGES.length-1));});
 $('#resumebtn').addEventListener('click',()=>togglePause());
 $('#exitbtn').addEventListener('click',()=>toMenu());
-$('#againbtn').addEventListener('click',()=>startGame());
+$('#againbtn').addEventListener('click',()=>startGame(stageIdx));
 $('#menubtn').addEventListener('click',()=>toMenu());
 $('#pausebtn').addEventListener('click',()=>togglePause());
 document.querySelectorAll('#qrow .chip, #qrow2 .chip').forEach(c=>c.addEventListener('click',()=>setQuality(c.dataset.q)));
@@ -708,7 +776,7 @@ function frame(now){
   renderer.render(scene,camera);
 }
 requestAnimationFrame(frame);
-try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt};}catch(e){}
+try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt,startGame,endGame,STAGES,paintStages};}catch(e){}
 </script>
 </body>
 </html>
