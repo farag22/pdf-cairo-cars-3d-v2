@@ -14,6 +14,7 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
 .hidden{display:none!important}
 
 /* ---------- HUD ---------- */
+#speedfx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
 #hud{position:absolute;inset:0;pointer-events:none;padding:calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))}
 .panel{background:linear-gradient(180deg,rgba(28,32,44,.86),rgba(12,14,20,.9));border:1px solid rgba(246,194,28,.35);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 #topbar{display:flex;direction:ltr;justify-content:space-between;align-items:flex-start;gap:8px}
@@ -65,7 +66,13 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
 .chip.sel{background:#f6c21c;color:#191400;border-color:#ffe07a}
 .chip.locked{opacity:.38}
 .chip.stage{min-width:38px;padding:8px 9px}
-#carrow .chip{padding:8px 11px;font-size:13px}
+#carrow{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;width:100%}
+.carcard{border-radius:12px;overflow:hidden;background:linear-gradient(180deg,rgba(42,48,64,.92),rgba(13,15,21,.96));border:1px solid rgba(255,255,255,.14);cursor:pointer;transition:transform .08s}
+.carcard:active{transform:scale(.97)}
+.carcard.sel{border-color:#f6c21c;box-shadow:0 0 0 2px rgba(246,194,28,.3),0 6px 16px rgba(0,0,0,.45)}
+.carcard img{width:100%;display:block}
+.carcard span{display:block;text-align:center;font-size:11px;padding:2px 0 4px;color:#dfe5ef}
+.carcard.sel span{color:#f6c21c;font-weight:800}
 #carrow,#stagerow{flex-wrap:nowrap}
 .big{width:100%;padding:16px;border:0;border-radius:14px;background:linear-gradient(180deg,#ffd35a,#eab308);color:#1b1500;font-size:20px;font-weight:900;font-family:inherit;box-shadow:0 12px 28px rgba(234,179,8,.28)}
 .ghost{width:100%;padding:13px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.2);color:#fff;font-size:16px;font-weight:700;font-family:inherit}
@@ -81,6 +88,7 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
 <body>
 <div id="app">
   <canvas id="scene"></canvas>
+<canvas id="speedfx"></canvas>
 
   <div id="hud" class="hidden">
     <div id="topbar">
@@ -377,13 +385,24 @@ function buildChunk(ch){
   for(const side of [-1,1]){
     for(let i=0;i<nb;i++){
       const s=s0+rand(6,CHUNK-6), p=sampleAt(s);
-      const off=HALF+rand(16,46), w=rand(9,18), h=rand(7,26), d=rand(9,16);
+      const off=HALF+rand(14,48), w=rand(8,19), d=rand(8,17);
+      const h=(Math.random()<.18)?rand(28,42):rand(6,24);
+      const yaw=Math.atan2(p.dx,-p.dy);
       const b=new THREE.Mesh(BOX,pick(bMats));
       b.scale.set(w,h,d);
       b.position.set(p.x+p.nx*side*off, h/2, -(p.y+p.ny*side*off));
-      b.rotation.y=Math.atan2(p.dx,-p.dy);
+      b.rotation.y=yaw;
       if(Q.shadows){b.castShadow=true;b.receiveShadow=true;}
       ch.add(b);
+      if(Math.random()<.6){
+        const rw=w*rand(.22,.38), rh=rand(.9,2.2), rd=d*rand(.22,.38);
+        const roof=new THREE.Mesh(BOX,pick(bMats));
+        roof.scale.set(rw,rh,rd);
+        roof.position.set(b.position.x+rand(-w*.22,w*.22), h+rh/2, b.position.z+rand(-d*.22,d*.22));
+        roof.rotation.y=yaw;
+        if(Q.shadows){roof.castShadow=true;}
+        ch.add(roof);
+      }
     }
     for(let s=s0+rand(4,20); s<s1; s+=rand(40,70)){
       const p=sampleAt(s), off=HALF+rand(6,10);
@@ -860,7 +879,7 @@ function toMenu(){ S.running=false;S.paused=false; el.over.classList.add('hidden
   el.bestcash.textContent=fmt(S.best); el.bestdrop.textContent=S.bestDrops; }
 
 let hudT=0;
-const camPos=new THREE.Vector3(), fwd=new THREE.Vector3(), carPos=new THREE.Vector3();
+const camPos=new THREE.Vector3(), fwd=new THREE.Vector3(), carPos=new THREE.Vector3(), camLook=new THREE.Vector3(), camLookT=new THREE.Vector3();
 function update(dt){
   const steer=(input.right?1:0)-(input.left?1:0);
   const grip=.35+Math.min(S.speed,26)/26*.95;
@@ -919,9 +938,14 @@ function update(dt){
   for(const w of wheels) w.rotation.x-=S.speed*dt/.42;
   S.shake=Math.max(0,S.shake-dt*1.6);
   const shx=S.shake>0?rand(-1,1)*S.shake*.9:0, shy=S.shake>0?rand(-1,1)*S.shake*.5:0;
-  camPos.copy(carPos).addScaledVector(fwd,-12.4).add(new THREE.Vector3(shx,4.9+Math.min(S.speed,42)*.05+shy,0));
+  const rgt=new THREE.Vector3(-fwd.z,0,fwd.x);
+  camPos.copy(carPos).addScaledVector(fwd,-12.4).addScaledVector(rgt,-steer*1.35)
+    .add(new THREE.Vector3(shx,4.9+Math.min(S.speed,42)*.05+shy,0));
   camera.position.lerp(camPos,.12);
-  camera.lookAt(carPos.x+fwd.x*10,1.35,carPos.z+fwd.z*10);
+  camLookT.set(carPos.x+fwd.x*10,1.35,carPos.z+fwd.z*10);
+  camLook.lerp(camLookT,.10);
+  camera.lookAt(camLook);
+  camera.rotateZ(-steer*.022);
   if(window.__cam){const c=window.__cam; camera.position.set(c[0],c[1],c[2]); camera.lookAt(c[3],c[4],c[5]);}
   const fov=60+Math.min(S.speed,42)*.36;
   if(Math.abs(camera.fov-fov)>.05){camera.fov=lerp(camera.fov,fov,.1);camera.updateProjectionMatrix();}
@@ -932,6 +956,9 @@ function update(dt){
   if(hudT>.1){ hudT=0; updateHud(); drawMinimap(); }
   if(toastT>0){ toastT-=dt; if(toastT<=0) el.toast.classList.remove('show'); }
   engineSound();
+  if(input.brake&&kmh>8){ S.brkCd=(S.brkCd||0)-dt; if(S.brkCd<=0){ S.brkCd=.55; tone(150,.22,'sawtooth',.05,-70); } }
+  if(steer!==0&&kmh>3){ S.indCd=(S.indCd||0)-dt; if(S.indCd<=0){ S.indCd=.42; tone(1150,.03,'square',.025); } }
+  drawSpeedFx(kmh);
   if(S.time<=0) return endGame('خلص الوقت');
 }
 
@@ -945,15 +972,59 @@ function setQuality(q){
   while(traffic.length>Q.traffic){const g=traffic.pop(); scene.remove(g);}
   document.querySelectorAll('#qrow .chip, #qrow2 .chip').forEach(c=>c.classList.toggle('sel',c.dataset.q===q));
 }
-function resize(){ renderer.setSize(innerWidth,innerHeight,false); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+const fxCanvas=document.getElementById('speedfx'), fxCtx=fxCanvas?fxCanvas.getContext('2d'):null;
+function drawSpeedFx(kmh){
+  if(!fxCtx) return;
+  const w=fxCanvas.width,h=fxCanvas.height;
+  fxCtx.clearRect(0,0,w,h);
+  const t=clamp((kmh-82)/58,0,1);
+  if(t<=.02) return;
+  const cx=w/2, cy=h*.52, n=18, base=Math.min(w,h), spin=(performance.now()/700)%(Math.PI*2);
+  fxCtx.strokeStyle='rgba(255,255,255,'+(.06+.28*t).toFixed(3)+')';
+  fxCtx.lineWidth=Math.max(1.4,base/460);
+  fxCtx.beginPath();
+  for(let i=0;i<n;i++){
+    const a=spin+(i/n)*Math.PI*2, r0=base*(.30+.06*t), r1=r0+base*.15*t;
+    fxCtx.moveTo(cx+Math.cos(a)*r0, cy+Math.sin(a)*r0*.60);
+    fxCtx.lineTo(cx+Math.cos(a)*r1, cy+Math.sin(a)*r1*.60);
+  }
+  fxCtx.stroke();
+}
+function resize(){ renderer.setSize(innerWidth,innerHeight,false); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  if(fxCanvas){ fxCanvas.width=Math.round(innerWidth*.6); fxCanvas.height=Math.round(innerHeight*.6); } }
 addEventListener('resize',resize);
+const thumbCache={};
+function carThumb(key){
+  if(thumbCache[key]) return thumbCache[key];
+  try{
+    const t=CAR_BY_KEY[key];
+    const r=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+    r.setPixelRatio(1); r.setSize(240,140,false);
+    const sc2=new THREE.Scene();
+    sc2.add(new THREE.HemisphereLight(0xdfe9ff,0x2a3038,1.25));
+    const dl=new THREE.DirectionalLight(0xffffff,1.35); dl.position.set(5,7,6); sc2.add(dl);
+    const dl2=new THREE.DirectionalLight(0x9fb6d8,.55); dl2.position.set(-6,3,-5); sc2.add(dl2);
+    const m=buildCarModel(t,false);
+    m.group.rotation.y=-Math.PI*0.22;
+    sc2.add(m.group);
+    const cam2=new THREE.PerspectiveCamera(34,240/140,.1,80);
+    cam2.position.set(6.4,2.7,6.2); cam2.lookAt(0,.72,0);
+    r.render(sc2,cam2);
+    thumbCache[key]=r.domElement.toDataURL('image/png');
+    r.dispose();
+  }catch(e){ thumbCache[key]=''; }
+  return thumbCache[key];
+}
 function paintCars(){
   const row=$('#carrow'); if(!row) return;
   row.innerHTML='';
   for(const t of CARTYPES){
     const d=document.createElement('div');
-    d.className='chip'+(t.key===carKey?' sel':'');
-    d.textContent=t.name;
+    d.className='carcard'+(t.key===carKey?' sel':'');
+    const img=document.createElement('img');
+    img.alt=t.name; img.src=carThumb(t.key);
+    const sp=document.createElement('span'); sp.textContent=t.name;
+    d.appendChild(img); d.appendChild(sp);
     d.addEventListener('click',()=>{ setPlayerCar(t.key); paintCars(); });
     row.appendChild(d);
   }
