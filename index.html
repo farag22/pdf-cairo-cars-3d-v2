@@ -236,6 +236,17 @@ function texAd(title,sub,bg,fg){const [c,g]=cvs(256,128);g.fillStyle=bg;g.fillRe
 const ADS=[texAd('كشري أبو طارق','طعم مصري أصيل','#b51f27','#fff'),texAd('صيدلية الشفاء','صحتك تهمنا','#176b43','#fff'),
   texAd('موبايلات فرج','إكسسوارات وموبايلات','#1b2a4a','#ffe16a'),texAd('قهوة البلد','قهوة ومشروبات','#f2c21b','#1a1500'),
   texAd('سوبر ماركت','كل احتياجات البيت','#1767a8','#fff'),texAd('ورشة الأسطى سيد','ميكانيكا وكهرباء','#2b2f36','#ffd166')];
+function texSign(name,small){
+  const [c,g]=cvs(small?256:512,small?128:160);
+  g.fillStyle='#12663a'; g.fillRect(0,0,c.width,c.height);
+  g.strokeStyle='#f4f4ee'; g.lineWidth=small?7:10; g.strokeRect(6,6,c.width-12,c.height-12);
+  g.fillStyle='#fff'; g.textAlign='center'; g.direction='rtl';
+  g.font='bold '+(small?44:72)+'px Tahoma,Arial';
+  g.fillText(name,c.width/2,small?82:104);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=2; return t;
+}
+const SIGN_CACHE={};
+function signTex(name,small){ const k=name+'|'+(small?1:0); if(!SIGN_CACHE[k]) SIGN_CACHE[k]=texSign(name,small); return SIGN_CACHE[k]; }
 const matAsphalt=new THREE.MeshLambertMaterial({map:texAsphalt(),side:THREE.DoubleSide});
 const matWhite=new THREE.MeshBasicMaterial({color:0xf0eee2,side:THREE.DoubleSide});
 const matMedian=new THREE.MeshLambertMaterial({color:0xc9c4b6,side:THREE.DoubleSide});
@@ -343,7 +354,28 @@ function buildChunk(ch){
       ch.add(ad);
     }
   }
+  // لوحات الطريق: هويس كبير عند حدود كل منطقة + لوحة صغيرة كل ~450 متر
+  for(let gs=Math.ceil(s0/1200)*1200; gs<s1; gs+=1200){
+    const p=sampleAt(gs), yaw=Math.atan2(p.dx,-p.dy), gname=placeAt(gs);
+    for(const side of [-1,1]){
+      const pole=new THREE.Mesh(new THREE.CylinderGeometry(.16,.2,7.4,6),poleMat);
+      pole.position.set(p.x+p.nx*side*(HALF+1.7),3.7,-(p.y+p.ny*side*(HALF+1.7)));
+      ch.add(pole);
+    }
+    const beam=new THREE.Mesh(BOX,poleMat); beam.scale.set(2*(HALF+1.7),.26,.26);
+    beam.position.set(p.x,7.3,-p.y); beam.rotation.y=yaw; ch.add(beam);
+    const board=new THREE.Mesh(new THREE.PlaneGeometry(8,2.5),new THREE.MeshBasicMaterial({map:signTex(gname,false),side:THREE.DoubleSide}));
+    board.position.set(p.x,5.9,-p.y); board.rotation.y=yaw+Math.PI; ch.add(board);
+  }
+  for(let sm=s0+220; sm<s1; sm+=450){
+    const p=sampleAt(sm), yaw=Math.atan2(p.dx,-p.dy), off=HALF+2.6;
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(.1,.13,3.2,5),poleMat);
+    pole.position.set(p.x+p.nx*off,1.6,-(p.y+p.ny*off)); ch.add(pole);
+    const bd=new THREE.Mesh(new THREE.PlaneGeometry(2.8,1.4),new THREE.MeshBasicMaterial({map:signTex(placeAt(sm),true),side:THREE.DoubleSide}));
+    bd.position.set(p.x+p.nx*off,3.4,-(p.y+p.ny*off)); bd.rotation.y=yaw+Math.PI; ch.add(bd);
+  }
 }
+
 for(let i=0;i<NCH;i++){
   const ch=new THREE.Group(); ch.userData={s0:i*CHUNK-CHUNK*.5};
   scene.add(ch); chunks.push(ch); buildChunk(ch);
@@ -676,7 +708,7 @@ function frame(now){
   renderer.render(scene,camera);
 }
 requestAnimationFrame(frame);
-try{window.G={S,input,car,wheels,traffic};}catch(e){}
+try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt};}catch(e){}
 </script>
 </body>
 </html>
