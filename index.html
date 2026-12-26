@@ -587,7 +587,7 @@ function buildCarModel(t,simple){
     const dz=zB-zA, dy=yB-yA, len=Math.hypot(dz,dy);
     return boxGeo(w,len,.03,0,(yA+yB)/2,(zA+zB)/2,Math.atan2(dz,dy),0,0);
   };
-  const winY=belt+0.17, winH=(H-belt)*0.50;
+  const winH=(H-belt)*0.66, winY=belt+0.05+winH/2;
   const cabTop=z=>{const mid=(cabZ0+cabZ1)/2, half=(cabZ1-cabZ0)/2;
     const u=(z-mid)/half; return H-0.22*Math.pow(Math.abs(u),4.2);};
   for(const sx of [-1,1]){
@@ -603,6 +603,10 @@ function buildCarModel(t,simple){
   const rampSt=z=>Math.abs((z-cabMid)/cabHalf)>=0.615;
   const fSt=cabAll.filter(s=>rampSt(s.z)&&s.z>cabMid), rSt=cabAll.filter(s=>rampSt(s.z)&&s.z<cabMid);
   if(fSt.length>2) add('glass',loftSub(fSt,12,1.012,0.012,0.022,t.topScale));
+  for(const sx of [-1,1]){
+    add('trim',boxGeo(.035,winH*1.02,.055,sx*(W/2*0.90+0.015),winY,sideMid+0.18));
+    add('trim',boxGeo(.035,winH*1.02,.055,sx*(W/2*0.90+0.015),winY,sideMid-0.62));
+  }
   if(rSt.length>2) add('glass',loftSub(rSt,12,1.012,0.012,-0.022,t.topScale));
   add('trim',boxGeo(W*0.62,(H-belt)*0.50,cabZ1-cabZ0-0.30,0,belt+0.14,(cabZ0+cabZ1)/2));
   add('trim',boxGeo(W*0.52,.16,.05,0,.60,zF-0.02));
