@@ -540,7 +540,7 @@ const camPos=new THREE.Vector3(), fwd=new THREE.Vector3(), carPos=new THREE.Vect
 function update(dt){
   const steer=(input.right?1:0)-(input.left?1:0);
   const grip=.35+Math.min(S.speed,26)/26*.95;
-  S.lat+=steer*4.4*grip*dt;
+  S.lat-=steer*4.4*grip*dt; // محور lat موجب = شمال العربية، فبنعكس إشارة الدركسون
   const lim=HALF-1.3;
   if(Math.abs(S.lat)>lim){ S.lat=Math.sign(S.lat)*lim; S.speed*=.988; }
   if(input.gas) S.speed+=8.2*dt*(1-S.speed/43);
