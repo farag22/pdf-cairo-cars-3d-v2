@@ -366,6 +366,31 @@ function wallGeo(s0,s1,lat,h,step){
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
   g.computeVertexNormals(); return g;
 }
+const lampHeadMat=new THREE.MeshBasicMaterial({color:0xffe9b0});
+function mergeChunk(ch){
+  ch.updateMatrixWorld(true);
+  const byMat=new Map();
+  for(const k of ch.children.slice()){
+    if(k.isMesh&&k.material&&!k.material.map){
+      const arr=byMat.get(k.material)||[]; arr.push(k); byMat.set(k.material,arr);
+    }
+  }
+  for(const [mat,list] of byMat){
+    if(list.length<2) continue;
+    try{
+      const geos=list.map(k=>{
+        let g=k.geometry.index?k.geometry.toNonIndexed():k.geometry.clone();
+        if(!g.attributes.uv){const n=g.attributes.position.count;g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(n*2),2));}
+        g.applyMatrix4(k.matrixWorld); return g;
+      });
+      const mesh=new THREE.Mesh(mergeGeos(geos),mat);
+      mesh.castShadow=Q.shadows&&bMats.indexOf(mat)>=0;
+      mesh.receiveShadow=Q.shadows;
+      for(const k of list) ch.remove(k);
+      ch.add(mesh);
+    }catch(e){ }
+  }
+}
 function buildChunk(ch){
   while(ch.children.length) ch.remove(ch.children[0]);
   const s0=ch.userData.s0, s1=s0+CHUNK;
@@ -424,7 +449,7 @@ function buildChunk(ch){
       pole.position.set(p.x+p.nx*side*off,3.6,-(p.y+p.ny*side*off));
       const arm=new THREE.Mesh(BOX,poleMat); arm.scale.set(.16,.16,2.2);
       arm.position.set(pole.position.x-p.nx*side*1.1,7.1,pole.position.z+p.ny*side*1.1);
-      const head=new THREE.Mesh(BOX,new THREE.MeshBasicMaterial({color:0xffe9b0}));
+      const head=new THREE.Mesh(BOX,lampHeadMat);
       head.scale.set(.5,.2,.9); head.position.set(arm.position.x-p.nx*side*1.1,7.0,arm.position.z+p.ny*side*1.1);
       ch.add(pole); ch.add(arm); ch.add(head);
     }
@@ -456,6 +481,7 @@ function buildChunk(ch){
     const bd=new THREE.Mesh(new THREE.PlaneGeometry(2.8,1.4),new THREE.MeshBasicMaterial({map:signTex(placeAt(sm),true),side:THREE.DoubleSide}));
     bd.position.set(p.x+p.nx*off,3.4,-(p.y+p.ny*off)); bd.rotation.y=yaw+Math.PI; ch.add(bd);
   }
+  mergeChunk(ch);
 }
 
 for(let i=0;i<NCH;i++){
