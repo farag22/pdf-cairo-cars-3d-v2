@@ -259,10 +259,11 @@ sun.shadow.bias=-0.0006; scene.add(sun);
 const sunTarget=new THREE.Object3D(); scene.add(sunTarget); sun.target=sunTarget;
 scene.add(new THREE.DirectionalLight(0x8fb4ff,.3));
 const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,
-  uniforms:{top:{value:new THREE.Vector3(.17,.31,.62)},bottom:{value:new THREE.Vector3(1.0,.74,.44)}},
+  uniforms:{top:{value:new THREE.Vector3(.17,.31,.62)},bottom:{value:new THREE.Vector3(1.0,.74,.44)},
+    sunDir:{value:new THREE.Vector3(-.46,.60,-.67).normalize()},sunCol:{value:new THREE.Vector3(1,.93,.78)},sunI:{value:1}},
   vertexShader:'varying vec3 vP; void main(){vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-  fragmentShader:'varying vec3 vP; uniform vec3 top; uniform vec3 bottom; void main(){float h=clamp(normalize(vP).y*.5+.5,0.,1.); gl_FragColor=vec4(mix(bottom,top,pow(h,.33)),1.0);}'});
-scene.add(new THREE.Mesh(new THREE.SphereGeometry(900,20,14),skyMat));
+  fragmentShader:'varying vec3 vP; uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunI; void main(){vec3 d=normalize(vP); float h=clamp(d.y*.5+.5,0.,1.); vec3 col=mix(bottom,top,pow(h,.33)); float sd=max(dot(d,normalize(sunDir)),0.0); col+=sunCol*sunI*(pow(sd,2200.0)*2.2+pow(sd,26.0)*.16+pow(sd,4.0)*.05); gl_FragColor=vec4(col,1.0);}'});
+const skyMesh=new THREE.Mesh(new THREE.SphereGeometry(900,20,14),skyMat); scene.add(skyMesh);
 const DAY={top:[.17,.31,.62],bottom:[1.0,.74,.44],fog:'#e9c39a',bg:'#f3b464',hs:0xfff4e4,hg:0x6f6455,hi:.66,sc:0xfff2dc,si:1.32};
 const NIGHT={top:[.012,.022,.075],bottom:[.17,.15,.20],fog:'#1e2536',bg:'#0a0f1c',hs:0x4d6090,hg:0x1c2230,hi:.60,sc:0x9fb4e0,si:.52};
 function setTimeOfDay(night){
@@ -273,6 +274,8 @@ function setTimeOfDay(night){
   hemi.color.setHex(c.hs); hemi.groundColor.setHex(c.hg); hemi.intensity=c.hi;
   sun.color.setHex(c.sc); sun.intensity=c.si;
   swapEnv(!!night);
+  skyMat.uniforms.sunCol.value.set(night?.72:.98,night?.80:.93,night?1.0:.76);
+  skyMat.uniforms.sunI.value=night?.55:1.0;
   NIGHTNOW=!!night; carFx.visible=NIGHTNOW;
   scene.traverse(o=>{ if(o.userData&&o.userData.night) o.visible=NIGHTNOW; });
 }
@@ -901,12 +904,24 @@ function audioInit(){ if(!S.sound) return; try{
     const nf=actx.createBiquadFilter(); nf.type='bandpass'; nf.frequency.value=760; nf.Q.value=.55;
     const ng=actx.createGain(); ng.gain.value=0;
     ns.connect(nf); nf.connect(ng); ng.connect(master); ns.start();
-    eng.wind=ng; eng.windF=nf; }
+    eng.wind=ng; eng.windF=nf;
+    const sq=actx.createGain(); sq.gain.value=0;
+    const sqf=actx.createBiquadFilter(); sqf.type='bandpass'; sqf.frequency.value=2350; sqf.Q.value=2.4;
+    const sqs=actx.createBufferSource(); sqs.buffer=nb; sqs.loop=true;
+    sqs.connect(sqf); sqf.connect(sq); sq.connect(master); sqs.start();
+    eng.sq=sq; }
 }catch(e){} }
-function engineSound(){ if(!eng)return; const t=clamp(S.speed/40,0,1);
-  eng.o1.frequency.value=42+t*120; eng.o2.frequency.value=21+t*60; eng.f.frequency.value=420+t*1500;
-  eng.g.gain.value=(S.running&&!S.paused&&S.sound)?.035+t*.045:0;
-  if(eng.wind){ const on=(S.running&&!S.paused&&S.sound); eng.wind.gain.value=on?(.012+t*.055):0; eng.windF.frequency.value=620+t*1600; } }
+function gearIdx(kmh){ return Math.min(5,1+Math.floor(Math.max(0,kmh)/26)); }
+function engineSound(){ if(!eng)return;
+  const kmh=S.speed*3.6, t=clamp(S.speed/40,0,1), g=gearIdx(kmh);
+  const lo=(g-1)*26, span=(g>=5?60:26), u=clamp((kmh-lo)/span,0,1);
+  const on=!!(S.running&&!S.paused&&S.sound), gasP=input.gas?1:0;
+  const base=(g<=1?54:g===2?50:g===3?46:g===4?42:38)+u*30+gasP*6;
+  eng.o1.frequency.value=base; eng.o2.frequency.value=base*.5;
+  eng.f.frequency.value=330+u*820+gasP*650;
+  eng.g.gain.value=on?(.026+t*.05)*(0.78+gasP*.30):0;
+  if(eng.wind){ eng.wind.gain.value=on?(.010+t*.055):0; eng.windF.frequency.value=600+t*1700; }
+  if(eng.sq){ eng.sq.gain.value=(on&&input.brake&&kmh>22)?.05:0; } }
 function tone(f,d,type='sine',v=.12,slide=0){ if(!actx||!S.sound)return; const o=actx.createOscillator(),g=actx.createGain();
   o.type=type; o.frequency.value=f; if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(40,f+slide),actx.currentTime+d);
   g.gain.value=v; g.gain.exponentialRampToValueAtTime(.0001,actx.currentTime+d); o.connect(g); g.connect(master||actx.destination); o.start(); o.stop(actx.currentTime+d); }
@@ -934,7 +949,7 @@ function updateHud(){
   el.speed.textContent=kmh; el.speed.classList.toggle('hot',kmh>110);
   el.cash.textContent=fmt(S.cash); el.health.style.width=clamp(S.health,0,100)+'%';
   if(el.speedfill) el.speedfill.style.width=clamp(kmh/160*100,0,100)+'%';
-  if(el.gear) el.gear.textContent='D'+Math.min(5,1+Math.floor(kmh/26));
+  if(el.gear) el.gear.textContent='D'+gearIdx(kmh);
   const t=Math.max(0,Math.ceil(S.time)); el.timer.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
   el.place.textContent='أنت في: '+placeAt(S.s);
   el.stage.textContent='مرحلة '+(S.stage+1)+' · '+(S.mode==='coins'?(S.coinGot+'/'+S.coinGoal):(S.mode==='avoid'?((S.dist/1000).toFixed(1)+'/'+S.avoidKm+' كم'):(S.drops+'/'+S.goal)));
@@ -1144,6 +1159,7 @@ function update(dt){
   if(carFx){ carFx.position.copy(car.position); carFx.rotation.set(0,car.rotation.y,0);
     redGlowMat.opacity=(input.brake||input.down)?1:.5; }
   for(const w of wheels) w.rotation.x-=S.speed*dt/.42;
+  if((input.left||input.right)&&S.speed>3){ S.tickT=(S.tickT||0)-dt; if(S.tickT<=0){ S.tickT=.52; tone(1150,.045,'square',.045); } } else S.tickT=0;
   S.shake=Math.max(0,S.shake-dt*1.6);
   const shx=S.shake>0?rand(-1,1)*S.shake*.9:0, shy=S.shake>0?rand(-1,1)*S.shake*.5:0;
   const rgt=new THREE.Vector3(-fwd.z,0,fwd.x);
@@ -1295,10 +1311,11 @@ function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.min((now-last)/1000,.05); last=now;
   if(S.running&&!S.paused) update(dt);
+  skyMesh.position.copy(camera.position);
   renderer.render(scene,camera);
 }
 requestAnimationFrame(frame);
-try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt,startGame,endGame,STAGES,paintStages,setTimeOfDay,setPlayerCar,CARTYPES,paintCars,buildCarModel,THREE,carFx,beamMesh,hotMesh};}catch(e){}
+try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt,startGame,endGame,STAGES,paintStages,setTimeOfDay,setPlayerCar,CARTYPES,paintCars,buildCarModel,THREE,carFx,beamMesh,hotMesh,get eng(){return eng;}};}catch(e){}
 </script>
 </body>
 </html>
