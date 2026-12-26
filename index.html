@@ -204,7 +204,7 @@ const STAGES=[
   {n:'وسط البلد',        trips:5,  time:180, traffic:7},
   {n:'الزحمة',           trips:7,  time:200, traffic:9},
   {n:'الدائري السريع',   trips:9,  time:200, traffic:11},
-  {n:'ليل القاهرة',      trips:12, time:230, traffic:12},
+  {n:'ليل القاهرة',      trips:12, time:230, traffic:12, night:true},
   {n:'تحدي المحترفين',   trips:15, time:240, traffic:14},
   {n:'أسطورة الدائري',   trips:18, time:260, traffic:16}
 ];
@@ -240,6 +240,16 @@ const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,
   vertexShader:'varying vec3 vP; void main(){vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
   fragmentShader:'varying vec3 vP; uniform vec3 top; uniform vec3 bottom; void main(){float h=clamp(normalize(vP).y*.5+.5,0.,1.); gl_FragColor=vec4(mix(bottom,top,pow(h,.33)),1.0);}'});
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(900,20,14),skyMat));
+const DAY={top:[.17,.31,.62],bottom:[1.0,.74,.44],fog:'#e9c39a',bg:'#f3b464',hs:0xfff4e4,hg:0x6f6455,hi:.66,sc:0xfff2dc,si:1.32};
+const NIGHT={top:[.015,.03,.10],bottom:[.09,.13,.24],fog:'#1b2334',bg:'#0a0f1c',hs:0x3a4a70,hg:0x141820,hi:.46,sc:0x8fa6d8,si:.40};
+function setTimeOfDay(night){
+  const c=night?NIGHT:DAY;
+  skyMat.uniforms.top.value.set(c.top[0],c.top[1],c.top[2]);
+  skyMat.uniforms.bottom.value.set(c.bottom[0],c.bottom[1],c.bottom[2]);
+  scene.fog.color.set(c.fog); scene.background.set(c.bg);
+  hemi.color.setHex(c.hs); hemi.groundColor.setHex(c.hg); hemi.intensity=c.hi;
+  sun.color.setHex(c.sc); sun.intensity=c.si;
+}
 
 /* ====== خامات ====== */
 function cvs(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return [c,c.getContext('2d')];}
@@ -637,6 +647,7 @@ function startGame(idx){
   if(typeof idx==='number') stageIdx=clamp(idx,0,unlocked-1);
   const st=STAGES[stageIdx];
   S.stage=stageIdx; S.goal=st.trips; S.trafficN=st.traffic;
+  setTimeOfDay(!!st.night);
   audioInit();
   S.running=true;S.paused=false;S.speed=0;S.lat=0;S.cash=0;S.health=100;S.time=st.time;S.dist=0;S.drops=0;S.crashCd=0;S.shake=0;
   S.s=0; chunks.forEach((ch,i)=>{ch.userData.s0=i*CHUNK-CHUNK*.5; buildChunk(ch);});
@@ -794,7 +805,7 @@ function frame(now){
   renderer.render(scene,camera);
 }
 requestAnimationFrame(frame);
-try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt,startGame,endGame,STAGES,paintStages};}catch(e){}
+try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt,startGame,endGame,STAGES,paintStages,setTimeOfDay};}catch(e){}
 </script>
 </body>
 </html>
