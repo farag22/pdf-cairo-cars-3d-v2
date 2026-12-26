@@ -306,6 +306,22 @@ function stripGeo(s0,s1,latA,latB,y,step){
   g.computeVertexNormals();
   return g;
 }
+function mergeGeos(geos){
+  let total=0; for(const g of geos) total+=g.attributes.position.count;
+  const pos=new Float32Array(total*3), nrm=new Float32Array(total*3), uv=new Float32Array(total*2);
+  let o=0;
+  for(const g of geos){
+    pos.set(g.attributes.position.array,o*3);
+    if(g.attributes.normal) nrm.set(g.attributes.normal.array,o*3);
+    if(g.attributes.uv) uv.set(g.attributes.uv.array,o*2);
+    o+=g.attributes.position.count;
+  }
+  const m=new THREE.BufferGeometry();
+  m.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  m.setAttribute('normal',new THREE.BufferAttribute(nrm,3));
+  m.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+  return m;
+}
 function wallGeo(s0,s1,lat,h,step){
   const pos=[];
   let prev=null;
@@ -331,13 +347,15 @@ function buildChunk(ch){
   ch.add(new THREE.Mesh(stripGeo(s0,s1,-0.7,0.7,0.34,STEP),matMedian));
   const laneLat=[], inner=(HALF-1.2)/LANES;
   for(let k=1;k<LANES;k++){ laneLat.push(inner*k); laneLat.push(-inner*k); }
+  const dashGeos=[];
   for(const lat of laneLat){
     for(let s=s0;s<s1;s+=12){
-      ch.add(new THREE.Mesh(stripGeo(s,Math.min(s+4.5,s1),lat-0.09,lat+0.09,0.03,4.5),matWhite));
+      dashGeos.push(stripGeo(s,Math.min(s+4.5,s1),lat-0.09,lat+0.09,0.03,4.5));
     }
   }
-  ch.add(new THREE.Mesh(stripGeo(s0,s1,HALF-0.35,HALF-0.2,0.03,STEP),matWhite));
-  ch.add(new THREE.Mesh(stripGeo(s0,s1,-HALF+0.2,-HALF+0.35,0.03,STEP),matWhite));
+  dashGeos.push(stripGeo(s0,s1,HALF-0.35,HALF-0.2,0.03,STEP));
+  dashGeos.push(stripGeo(s0,s1,-HALF+0.2,-HALF+0.35,0.03,STEP));
+  ch.add(new THREE.Mesh(mergeGeos(dashGeos),matWhite));
   const nb=Math.max(1,Math.round(Q.props/2));
   for(const side of [-1,1]){
     for(let i=0;i<nb;i++){
