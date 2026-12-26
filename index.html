@@ -73,6 +73,10 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
 .carcard img{width:100%;display:block}
 .carcard span{display:block;text-align:center;font-size:11px;padding:2px 0 4px;color:#dfe5ef}
 .carcard.sel span{color:#f6c21c;font-weight:800}
+.carcard.locked{opacity:.55;filter:saturate(.35)}
+.carcard.locked span{color:#ffb9a6}
+.overlay{animation:popIn .34s cubic-bezier(.2,.9,.3,1.25)}
+@keyframes popIn{from{opacity:0;transform:scale(.94) translateY(10px)}to{opacity:1;transform:none}}
 #carrow,#stagerow{flex-wrap:nowrap}
 .big{width:100%;padding:16px;border:0;border-radius:14px;background:linear-gradient(180deg,#ffd35a,#eab308);color:#1b1500;font-size:20px;font-weight:900;font-family:inherit;box-shadow:0 12px 28px rgba(234,179,8,.28)}
 .ghost{width:100%;padding:13px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.2);color:#fff;font-size:16px;font-weight:700;font-family:inherit}
@@ -125,6 +129,7 @@ canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
     <div class="card">
       <div class="lbl">العربية</div>
       <div class="row" id="carrow"></div>
+      <div id="walletline" style="font-size:12px;color:#ffe07a;font-weight:800;text-align:center;margin-top:2px"></div>
       <div style="height:10px"></div>
       <div class="lbl">المرحلة</div>
       <div class="row" id="stagerow"></div>
@@ -701,7 +706,11 @@ function buildCarModel(t,simple){
 const car=new THREE.Group(); scene.add(car);
 let wheels=[];
 let carKey=localStorage.getItem('cc3d-car')||'taxi';
+let wallet=+(localStorage.getItem('cc3d-wallet')||0);
+let ownedCars=(()=>{try{const a=JSON.parse(localStorage.getItem('cc3d-owned')||'["taxi"]');return Array.isArray(a)&&a.length?a:['taxi'];}catch(e){return ['taxi'];}})();
+const CAR_PRICE={taxi:0,sedan:400,van:900,sport:1800};
 function setPlayerCar(key){
+  if(CAR_BY_KEY[key]&&ownedCars.indexOf(key)<0) key='taxi';
   carKey=CAR_BY_KEY[key]?key:'taxi';
   localStorage.setItem('cc3d-car',carKey);
   while(car.children.length) car.remove(car.children[0]);
@@ -751,6 +760,23 @@ dropBeam.position.y=5.5; drop.add(dropBeam);
 const dropRing=new THREE.Mesh(new THREE.TorusGeometry(2,.14,6,22),new THREE.MeshBasicMaterial({color:0xf6c21c}));
 dropRing.rotation.x=-Math.PI/2; dropRing.position.y=.07; drop.add(dropRing);
 
+/* ====== عملات على الطريق ====== */
+const coinMat=new THREE.MeshPhongMaterial({color:0xf6c21c,emissive:0x3a2600,shininess:150,specular:0xffffff});
+const coinGeo=new THREE.CylinderGeometry(.44,.44,.10,12); coinGeo.rotateX(Math.PI/2);
+const coins=[];
+for(let i=0;i<14;i++){
+  const m=new THREE.Mesh(coinGeo,coinMat);
+  m.visible=false; scene.add(m);
+  m.userData={s:0,lat:0,on:false};
+  coins.push(m);
+}
+function coinRespawn(m){
+  m.userData.s=S.s+rand(45,380);
+  m.userData.lat=rand(-HALF+1.5,HALF-1.5);
+  m.userData.on=true; m.visible=true;
+  placeObj(m,m.userData.s,m.userData.lat,.62);
+}
+
 /* ====== صوت ====== */
 let actx=null,eng=null,master=null;
 function audioInit(){ if(!S.sound) return; try{
@@ -768,6 +794,7 @@ function tone(f,d,type='sine',v=.12,slide=0){ if(!actx||!S.sound)return; const o
   g.gain.value=v; g.gain.exponentialRampToValueAtTime(.0001,actx.currentTime+d); o.connect(g); g.connect(master||actx.destination); o.start(); o.stop(actx.currentTime+d); }
 const hornSound=()=>{tone(392,.32,'sawtooth',.09);tone(494,.32,'sawtooth',.07);};
 const cashSound=()=>{tone(880,.12,'square',.07);setTimeout(()=>tone(1320,.16,'square',.06),110);};
+const coinSound=()=>{tone(1320,.06,'square',.05);setTimeout(()=>tone(1760,.09,'square',.045),55);};
 const crashSound=()=>tone(90,.28,'square',.16,-40);
 
 /* ====== HUD ====== */
@@ -856,6 +883,7 @@ function startGame(idx){
   S.s=0; chunks.forEach((ch,i)=>{ch.userData.s0=i*CHUNK-CHUNK*.5; buildChunk(ch);});
   ensureTraffic(st.traffic); traffic.forEach(respawnCar);
   newPickup();
+  coins.forEach(coinRespawn);
   el.start.classList.add('hidden'); el.over.classList.add('hidden'); el.pause.classList.add('hidden'); el.hud.classList.remove('hidden');
   toast('مرحلة '+(stageIdx+1)+': '+st.n);
   updateHud();
@@ -872,7 +900,10 @@ function endGame(reason,won){
   el.ovdist.textContent=(S.dist/1000).toFixed(1);
   if(S.cash>S.best){S.best=S.cash;localStorage.setItem('cc3d-best',S.cash);}
   if(S.drops>S.bestDrops){S.bestDrops=S.drops;localStorage.setItem('cc3d-drops',S.drops);}
-  el.bestcash.textContent=fmt(S.best); el.bestdrop.textContent=S.bestDrops; engineSound();
+  wallet+=Math.max(0,Math.round(S.cash)); localStorage.setItem('cc3d-wallet',wallet);
+  el.bestcash.textContent=fmt(S.best); el.bestdrop.textContent=S.bestDrops;
+  if(typeof paintCars==='function') paintCars();
+  engineSound();
 }
 function toMenu(){ S.running=false;S.paused=false; el.over.classList.add('hidden'); el.pause.classList.add('hidden');
   el.hud.classList.add('hidden'); el.start.classList.remove('hidden');
@@ -909,6 +940,17 @@ function update(dt){
     }
   }
   S.crashCd-=dt;
+
+  // عملات
+  for(const m of coins){
+    const u=m.userData; if(!u.on) continue;
+    if(u.s<S.s-45){ coinRespawn(m); continue; }
+    m.rotation.y+=dt*3.2;
+    if(Math.abs(u.s-S.s)<3.6 && Math.abs(u.lat-S.lat)<2.2){
+      S.cash+=5; S.coins=(S.coins||0)+1; coinSound(); coinRespawn(m);
+      if(S.coins%5===0){ toast('+5 ج.م — '+S.coins+' عملة'); updateHud(); }
+    }
+  }
 
   // الراكب / النزول
   if(S.phase==='pickup'&&pax.visible){
@@ -979,19 +1021,23 @@ function drawSpeedFx(kmh){
   fxCtx.clearRect(0,0,w,h);
   const t=clamp((kmh-82)/58,0,1);
   if(t<=.02) return;
-  const cx=w/2, cy=h*.52, n=18, base=Math.min(w,h), spin=(performance.now()/700)%(Math.PI*2);
-  fxCtx.strokeStyle='rgba(255,255,255,'+(.06+.28*t).toFixed(3)+')';
-  fxCtx.lineWidth=Math.max(1.4,base/460);
-  fxCtx.beginPath();
-  for(let i=0;i<n;i++){
-    const a=spin+(i/n)*Math.PI*2, r0=base*(.30+.06*t), r1=r0+base*.15*t;
-    fxCtx.moveTo(cx+Math.cos(a)*r0, cy+Math.sin(a)*r0*.60);
-    fxCtx.lineTo(cx+Math.cos(a)*r1, cy+Math.sin(a)*r1*.60);
+  const cx=w/2, cy=h*.50, n=26, base=Math.min(w,h), spin=(performance.now()/520)%(Math.PI*2);
+  fxCtx.lineCap='round';
+  for(let pass=0;pass<2;pass++){
+    fxCtx.strokeStyle=pass?'rgba(255,255,255,'+(.10+.34*t).toFixed(3)+')':'rgba(255,240,200,'+(.05+.16*t).toFixed(3)+')';
+    fxCtx.lineWidth=Math.max(2.2,base/(pass?150:90));
+    fxCtx.beginPath();
+    for(let i=0;i<n;i++){
+      const a=spin*(pass?1:-1)+(i/n)*Math.PI*2+(pass?.09:0);
+      const r0=base*(.26+.10*t)+(pass?base*.05:0), r1=r0+base*(.16+.22*t);
+      fxCtx.moveTo(cx+Math.cos(a)*r0, cy+Math.sin(a)*r0*.62);
+      fxCtx.lineTo(cx+Math.cos(a)*r1, cy+Math.sin(a)*r1*.62);
+    }
+    fxCtx.stroke();
   }
-  fxCtx.stroke();
 }
 function resize(){ renderer.setSize(innerWidth,innerHeight,false); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
-  if(fxCanvas){ fxCanvas.width=Math.round(innerWidth*.6); fxCanvas.height=Math.round(innerHeight*.6); } }
+  if(fxCanvas){ fxCanvas.width=Math.round(innerWidth); fxCanvas.height=Math.round(innerHeight); } }
 addEventListener('resize',resize);
 const thumbCache={};
 function carThumb(key){
@@ -1019,15 +1065,26 @@ function paintCars(){
   const row=$('#carrow'); if(!row) return;
   row.innerHTML='';
   for(const t of CARTYPES){
+    const owned=ownedCars.indexOf(t.key)>=0, price=CAR_PRICE[t.key]||0;
     const d=document.createElement('div');
-    d.className='carcard'+(t.key===carKey?' sel':'');
+    d.className='carcard'+(t.key===carKey?' sel':'')+(owned?'':' locked');
     const img=document.createElement('img');
     img.alt=t.name; img.src=carThumb(t.key);
-    const sp=document.createElement('span'); sp.textContent=t.name;
+    const sp=document.createElement('span');
+    sp.textContent=owned?t.name:(t.name+' · '+price);
     d.appendChild(img); d.appendChild(sp);
-    d.addEventListener('click',()=>{ setPlayerCar(t.key); paintCars(); });
+    d.addEventListener('click',()=>{
+      if(owned){ setPlayerCar(t.key); paintCars(); return; }
+      if(wallet>=price){
+        wallet-=price; ownedCars.push(t.key);
+        localStorage.setItem('cc3d-wallet',wallet); localStorage.setItem('cc3d-owned',JSON.stringify(ownedCars));
+        setPlayerCar(t.key); cashSound(); toast('فتحت '+t.name+' — باقي '+fmt(wallet)+' ج.م'); paintCars();
+      } else toast('محتاج '+price+' ج.م — معاك '+fmt(wallet));
+    });
     row.appendChild(d);
   }
+  const wl=$('#walletline');
+  if(wl) wl.textContent='رصيدك: '+fmt(wallet)+' ج.م'+(wallet<CAR_PRICE.sedan?' — اجمع العملات الذهبية على الطريق':'');
 }
 setPlayerCar(carKey);
 paintCars();
