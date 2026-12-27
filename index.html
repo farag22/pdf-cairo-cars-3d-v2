@@ -543,7 +543,9 @@ function buildChunk(ch){
       const pool=new THREE.PlaneGeometry(13,13); pool.rotateX(-Math.PI/2); pool.translate(hx,0.07,hz); nightGeos.push(pool);
     }
     // إشارة مرور معلقة فوق الطريق
+    const tlS=[]; ch.userData.tlS=tlS;
     for(let ts=s0+50; ts<s1; ts+=CHUNK*6){
+      tlS.push(ts);
       const p=sampleAt(ts), yaw=Math.atan2(p.dx,-p.dy), off=HALF+1.9;
       const px=p.x+p.nx*off, pz=-(p.y+p.ny*off);
       const pole=new THREE.Mesh(new THREE.CylinderGeometry(.14,.18,6.6,6),poleMat);
@@ -875,7 +877,7 @@ function makeCar(){
 }
 const traffic=[];
 function respawnCar(g){
-  g.userData.s=S.s+rand(70,320); g.userData.lat=pick([-6.6,-3.3,3.3,6.6]); g.userData.laneT=g.userData.lat; g.userData.speed=rand(8,20);
+  g.userData.s=S.s+rand(70,320); g.userData.lat=pick([-6.6,-3.3,3.3,6.6]); g.userData.laneT=g.userData.lat; g.userData.speed=rand(8,20); g.userData.v0=g.userData.speed;
   placeObj(g,g.userData.s,g.userData.lat,0);
 }
 function placeObj(o,s,lat,y){
@@ -1148,7 +1150,21 @@ function update(dt){
   }
   // المرور
   for(const t of traffic){
-    const u=t.userData; u.s+=u.speed*dt;
+    const u=t.userData;
+    if(u.v0===undefined) u.v0=u.speed||12;
+    let want=u.v0;
+    if(tlPhase===0){
+      let stop=null;
+      for(const ch of chunks){ const a=ch.userData.tlS; if(!a) continue;
+        for(let i=0;i<a.length;i++){ const d=a[i]-u.s; if(d>1.5&&d<70&&(stop===null||a[i]<stop)) stop=a[i]; } }
+      if(stop!==null && !(Math.abs(u.lat-S.lat)<2.4 && stop-u.s<70)){ const d=stop-3.5-u.s; want=Math.min(want, d<6?0:Math.sqrt(7.2*d)); }
+    }
+    for(const o of traffic){ if(o===t) continue; const ou=o.userData;
+      if(Math.abs(ou.lat-u.lat)>2.2) continue; const d=ou.s-u.s;
+      if(d>0&&d<16) want=Math.min(want, ou.speed+Math.max(0,d-5)*1.2);
+    }
+    u.speed+=(want-u.speed)*Math.min(1,dt*(want<u.speed?3.2:1.1));
+    u.s+=u.speed*dt;
     if(u.laneT===undefined) u.laneT=u.lat;
     if(Math.random()<dt*.10){
       let nl=pick([-6.6,-3.3,3.3,6.6]);
@@ -1392,7 +1408,7 @@ function frame(now){
   renderer.render(scene,camera);
 }
 requestAnimationFrame(frame);
-try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt,startGame,endGame,STAGES,paintStages,setTimeOfDay,setPlayerCar,CARTYPES,paintCars,buildCarModel,THREE,carFx,beamMesh,hotMesh,renderer,get eng(){return eng;}};}catch(e){}
+try{window.G={S,input,car,wheels,traffic,scene,PLACES,CHUNK,camera,sampleAt,startGame,endGame,STAGES,paintStages,setTimeOfDay,setPlayerCar,CARTYPES,paintCars,buildCarModel,THREE,carFx,beamMesh,hotMesh,renderer,get eng(){return eng;},get tlPhase(){return tlPhase;}};}catch(e){}
 </script>
 </body>
 </html>
