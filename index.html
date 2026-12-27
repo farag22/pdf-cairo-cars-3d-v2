@@ -223,13 +223,13 @@ const QUAL={
   high:{pixelRatio:2,  shadows:true,  fogFar:700, props:14, traffic:11,aa:true}
 };
 const STAGES=[
-  {n:'تاكسي جديد',      trips:3,  time:180, traffic:5},
-  {n:'وسط البلد',        trips:5,  time:180, traffic:7},
-  {n:'الزحمة',           trips:7,  time:200, traffic:9},
-  {n:'الدائري السريع',   trips:9,  time:200, traffic:11, mode:'coins', coinGoal:24},
-  {n:'ليل القاهرة',      trips:12, time:230, traffic:12, night:true},
-  {n:'تحدي المحترفين',   trips:15, time:240, traffic:14, mode:'avoid', avoidKm:3.0},
-  {n:'أسطورة الدائري',   trips:18, time:260, traffic:16}
+  {n:'تاكسي جديد',      trips:3,  time:180, traffic:6},
+  {n:'وسط البلد',        trips:5,  time:180, traffic:8},
+  {n:'الزحمة',           trips:7,  time:200, traffic:11},
+  {n:'الدائري السريع',   trips:9,  time:200, traffic:13, mode:'coins', coinGoal:24},
+  {n:'ليل القاهرة',      trips:12, time:230, traffic:15, night:true},
+  {n:'تحدي المحترفين',   trips:15, time:240, traffic:17, mode:'avoid', avoidKm:3.0},
+  {n:'أسطورة الدائري',   trips:18, time:260, traffic:20}
 ];
 let unlocked=Math.min(+(localStorage.getItem('cc3d-unlocked')||1),STAGES.length);
 let stageIdx=Math.min(unlocked-1,STAGES.length-1);
@@ -589,6 +589,8 @@ const CARTYPES=[
   {key:'sport',name:'رياضية', paint:0xcf1f2b, roofSign:false, L:4.40, W:1.86, H:1.26, wb:2.55, wheelR:.33, wheelW:.26, topScale:.73, cab:[.30,.24], roofFlat:false, roofDrop:.10, spoiler:true}
 ];
 const CAR_BY_KEY={}; CARTYPES.forEach(t=>CAR_BY_KEY[t.key]=t);
+const TRAFFIC_PAINTS=[0xf4f4f2,0xf4f4f2,0x1f3f6b,0xb8352c,0x2f6b4f,0x8a8f96,0x2b2f36,0xd8b23a,0x5a3f8a,0x9fb6c8,0x7a4a2a,0xe8e2d2];
+function trafficPaint(){ return pick(TRAFFIC_PAINTS); }
 
 function xform(geo,x,y,z,rx,ry,rz){
   const m=new THREE.Matrix4();
@@ -793,13 +795,13 @@ function setPlayerCar(key){
 }
 
 function makeCar(){
-  const t=pick(CARTYPES);
+  const base=pick(CARTYPES), t=Object.assign({},base,{paint:trafficPaint()});
   const g=new THREE.Group();
   const full=buildCarModel(t,false).group;
   const simple=buildCarModel(t,true).group;
   simple.visible=false;
   g.add(full); g.add(simple);
-  g.userData.full=full; g.userData.simple=simple;
+  g.userData.full=full; g.userData.simple=simple; g.userData.halfL=t.L/2;
   return g;
 }
 const traffic=[];
@@ -1087,7 +1089,7 @@ function update(dt){
     if(u.s>S.s&&u.s-S.s<32&&Math.abs(u.lat-S.lat)<2.2) u.speed=Math.max(5,u.speed-7*dt);
     if(u.s<S.s-60||u.s>S.s+420) respawnCar(t); else placeObj(t,u.s,u.lat,0);
     if(u.full){ const near=Math.abs(u.s-S.s)<130; u.full.visible=near; u.simple.visible=!near; }
-    if(S.crashCd<=0 && Math.abs(u.s-S.s)<4.4 && Math.abs(u.lat-S.lat)<1.9){
+    if(S.crashCd<=0 && Math.abs(u.s-S.s)<(u.halfL||2.25)+2.2 && Math.abs(u.lat-S.lat)<1.9){
       S.crashCd=1.2; S.health-=14; S.speed*=.35; S.shake=.55; crashSound(); toast('خبطت! خد بالك');
       if(S.health<=0){ S.health=0; updateHud(); return endGame('العربية باظت'); }
     }
