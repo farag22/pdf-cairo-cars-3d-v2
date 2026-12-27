@@ -224,7 +224,7 @@ const QUAL={
 };
 const STAGES=[
   {n:'تاكسي جديد',      trips:3,  time:180, traffic:6},
-  {n:'وسط البلد',        trips:5,  time:180, traffic:8},
+  {n:'وسط البلد',        trips:5,  time:180, traffic:8, dusk:true},
   {n:'الزحمة',           trips:7,  time:200, traffic:11},
   {n:'الدائري السريع',   trips:9,  time:200, traffic:13, mode:'coins', coinGoal:24},
   {n:'ليل القاهرة',      trips:12, time:230, traffic:15, night:true},
@@ -260,22 +260,35 @@ const sunTarget=new THREE.Object3D(); scene.add(sunTarget); sun.target=sunTarget
 scene.add(new THREE.DirectionalLight(0x8fb4ff,.3));
 const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,
   uniforms:{top:{value:new THREE.Vector3(.17,.31,.62)},bottom:{value:new THREE.Vector3(1.0,.74,.44)},
-    sunDir:{value:new THREE.Vector3(-.46,.60,-.67).normalize()},sunCol:{value:new THREE.Vector3(1,.93,.78)},sunI:{value:1}},
+    sunDir:{value:new THREE.Vector3(-.46,.60,-.67).normalize()},sunCol:{value:new THREE.Vector3(1,.93,.78)},sunI:{value:1},sunT:{value:2200},sunH:{value:2.2}},
   vertexShader:'varying vec3 vP; void main(){vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-  fragmentShader:'varying vec3 vP; uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunI; void main(){vec3 d=normalize(vP); float h=clamp(d.y*.5+.5,0.,1.); vec3 col=mix(bottom,top,pow(h,.33)); float sd=max(dot(d,normalize(sunDir)),0.0); col+=sunCol*sunI*(pow(sd,2200.0)*2.2+pow(sd,26.0)*.16+pow(sd,4.0)*.05); gl_FragColor=vec4(col,1.0);}'});
+  fragmentShader:'varying vec3 vP; uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunI; uniform float sunT; uniform float sunH; void main(){vec3 d=normalize(vP); float h=clamp(d.y*.5+.5,0.,1.); vec3 col=mix(bottom,top,pow(h,.33)); float sd=max(dot(d,normalize(sunDir)),0.0); col+=sunCol*sunI*(pow(sd,sunT)*sunH+pow(sd,26.0)*.16+pow(sd,4.0)*.05); gl_FragColor=vec4(col,1.0);}'});
 const skyMesh=new THREE.Mesh(new THREE.SphereGeometry(900,20,14),skyMat); scene.add(skyMesh);
 const DAY={top:[.17,.31,.62],bottom:[1.0,.74,.44],fog:'#e9c39a',bg:'#f3b464',hs:0xfff4e4,hg:0x6f6455,hi:.66,sc:0xfff2dc,si:1.32};
 const NIGHT={top:[.012,.022,.075],bottom:[.17,.15,.20],fog:'#1e2536',bg:'#0a0f1c',hs:0x4d6090,hg:0x1c2230,hi:.60,sc:0x9fb4e0,si:.52};
-function setTimeOfDay(night){
-  const c=night?NIGHT:DAY;
+const DUSK={top:[.085,.07,.25],bottom:[1.0,.50,.22],fog:'#d98452',bg:'#e88a4a',hs:0xffb27a,hg:0x4a3a34,hi:.62,sc:0xffa864,si:1.05,sun:[-.18,.20,-.78],sunI:1.5,sunCol:[1,.64,.36]};
+function setTimeOfDay(mode){
+  const night=(mode===true||mode===1||mode==='night');
+  const dusk=(mode==='dusk');
+  const c=night?NIGHT:(dusk?DUSK:DAY);
   skyMat.uniforms.top.value.set(c.top[0],c.top[1],c.top[2]);
   skyMat.uniforms.bottom.value.set(c.bottom[0],c.bottom[1],c.bottom[2]);
   scene.fog.color.set(c.fog); scene.background.set(c.bg);
   hemi.color.setHex(c.hs); hemi.groundColor.setHex(c.hg); hemi.intensity=c.hi;
   sun.color.setHex(c.sc); sun.intensity=c.si;
   swapEnv(!!night);
-  skyMat.uniforms.sunCol.value.set(night?.72:.98,night?.80:.93,night?1.0:.76);
-  skyMat.uniforms.sunI.value=night?.55:1.0;
+  if(dusk){
+    skyMat.uniforms.sunDir.value.set(DUSK.sun[0],DUSK.sun[1],DUSK.sun[2]).normalize();
+    skyMat.uniforms.sunCol.value.set(DUSK.sunCol[0],DUSK.sunCol[1],DUSK.sunCol[2]);
+    skyMat.uniforms.sunI.value=DUSK.sunI;
+    skyMat.uniforms.sunT.value=420.0; skyMat.uniforms.sunH.value=.85;
+  }else{
+    skyMat.uniforms.sunDir.value.set(-.46,.60,-.67).normalize();
+    skyMat.uniforms.sunCol.value.set(night?.72:.98,night?.80:.93,night?1.0:.76);
+    skyMat.uniforms.sunI.value=night?.55:1.0;
+    skyMat.uniforms.sunT.value=2200.0; skyMat.uniforms.sunH.value=2.2;
+  }
+  sunDisc.visible=dusk; sunDiscMat.color.setHex(0xffe0b0); sunDiscMat.opacity=.92;
   NIGHTNOW=!!night; carFx.visible=NIGHTNOW;
   scene.traverse(o=>{ if(o.userData&&o.userData.night) o.visible=NIGHTNOW; });
 }
@@ -425,6 +438,11 @@ const beamGeo=new THREE.PlaneGeometry(12,28); beamGeo.rotateX(-Math.PI/2); beamG
 const beamMesh=new THREE.Mesh(beamGeo,beamWideMat); beamMesh.renderOrder=4; carFx.add(beamMesh);
 const hotGeo=new THREE.PlaneGeometry(3.6,17); hotGeo.rotateX(-Math.PI/2); hotGeo.translate(0,0.08,2.2+8.5);
 const hotMesh=new THREE.Mesh(hotGeo,beamHotMat); hotMesh.renderOrder=5; carFx.add(hotMesh);
+// قرص الشمس وقت الغروب
+const sunTex=texRadial('rgba(255,248,222,1)','rgba(255,170,88,.42)');
+const sunDiscMat=new THREE.MeshBasicMaterial({map:sunTex,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,fog:false,side:THREE.DoubleSide});
+const sunDisc=new THREE.Mesh(new THREE.PlaneGeometry(42,42),sunDiscMat);
+sunDisc.renderOrder=1; sunDisc.visible=false; scene.add(sunDisc);
 const headGlowGeo=new THREE.PlaneGeometry(1.6,1.6), tailGlowGeo=new THREE.PlaneGeometry(1.05,0.66);
 for(const sx of [-1,1]){
   const hg=new THREE.Mesh(headGlowGeo,lampGlowMat); hg.position.set(sx*0.62,0.68,2.30); carFx.add(hg);
@@ -1026,7 +1044,8 @@ function startGame(idx){
   const st=STAGES[stageIdx];
   S.stage=stageIdx; S.goal=st.trips; S.trafficN=st.traffic;
   S.mode=st.mode||'trips'; S.coinGoal=st.coinGoal||0; S.coinGot=0; S.avoidKm=st.avoidKm||0;
-  setTimeOfDay(!!st.night);
+  setTimeOfDay(st.night?'night':(st.dusk?'dusk':'day'));
+  if(st.dusk){ const h0=sampleAt(0), L=Math.hypot(h0.dx,h0.dy)||1; skyMat.uniforms.sunDir.value.set(h0.dx/L*.96,.20,-h0.dy/L*.96).normalize(); }
   audioInit();
   S.running=true;S.paused=false;S.speed=0;S.lat=-3.3;S.cash=0;S.health=100;S.time=st.time;S.dist=0;S.drops=0;S.crashCd=0;S.shake=0;
   S.s=0; chunks.forEach((ch,i)=>{ch.userData.s0=i*CHUNK-CHUNK*.5; buildChunk(ch);});
@@ -1325,6 +1344,7 @@ function frame(now){
   const dt=Math.min((now-last)/1000,.05); last=now;
   if(S.running&&!S.paused) update(dt);
   skyMesh.position.copy(camera.position);
+  if(sunDisc.visible){ sunDisc.position.copy(camera.position).addScaledVector(skyMat.uniforms.sunDir.value,620); sunDisc.lookAt(camera.position); }
   renderer.render(scene,camera);
 }
 requestAnimationFrame(frame);
