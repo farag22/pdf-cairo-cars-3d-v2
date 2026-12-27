@@ -1211,19 +1211,22 @@ function drawSpeedFx(kmh){
   if(!fxCtx) return;
   const w=fxCanvas.width,h=fxCanvas.height;
   fxCtx.clearRect(0,0,w,h);
-  const t=clamp((kmh-82)/58,0,1);
-  if(t<=.02) return;
-  const cx=w/2, cy=h*.50, n=26, base=Math.min(w,h), spin=(performance.now()/520)%(Math.PI*2);
+  const t=clamp((kmh-80)/58,0,1);
+  if(t<=.03) return;
+  const cx=w/2, cy=h*.54, base=Math.min(w,h), spin=(performance.now()/900)%(Math.PI*2);
   fxCtx.lineCap='round';
   for(let pass=0;pass<2;pass++){
-    fxCtx.strokeStyle=pass?'rgba(255,255,255,'+(.10+.34*t).toFixed(3)+')':'rgba(255,240,200,'+(.05+.16*t).toFixed(3)+')';
-    fxCtx.lineWidth=Math.max(2.2,base/(pass?150:90));
+    const n=pass?34:20;
+    fxCtx.strokeStyle=pass?'rgba(255,255,255,'+(.05+.14*t).toFixed(3)+')':'rgba(255,246,220,'+(.03+.08*t).toFixed(3)+')';
+    fxCtx.lineWidth=Math.max(1.1,base/(pass?300:420));
     fxCtx.beginPath();
     for(let i=0;i<n;i++){
-      const a=spin*(pass?1:-1)+(i/n)*Math.PI*2+(pass?.09:0);
-      const r0=base*(.26+.10*t)+(pass?base*.05:0), r1=r0+base*(.16+.22*t);
-      fxCtx.moveTo(cx+Math.cos(a)*r0, cy+Math.sin(a)*r0*.62);
-      fxCtx.lineTo(cx+Math.cos(a)*r1, cy+Math.sin(a)*r1*.62);
+      const a=spin*(pass?1:-1)+(i/n)*Math.PI*2+(pass?.11:0);
+      const r0=base*(.40+.07*t)+(pass?base*.03:0), r1=r0+base*(.10+.17*t);
+      const ca=Math.cos(a), sa=Math.sin(a)*.55;
+      if(sa<0 && (cy+sa*r1)<h*.30) continue;
+      fxCtx.moveTo(cx+ca*r0, cy+sa*r0);
+      fxCtx.lineTo(cx+ca*r1, cy+sa*r1);
     }
     fxCtx.stroke();
   }
