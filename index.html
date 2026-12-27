@@ -1139,10 +1139,22 @@ function update(dt){
   if(input.gas) S.speed+=8.2*dt*(1-S.speed/43);
   else if(input.brake) S.speed-=17*dt; else S.speed-=3.4*dt;
   S.speed=clamp(S.speed,0,43);
-  const d=S.speed*dt; S.s+=d; S.dist+=d;
+  const d=S.speed*dt; const sPrev=S.s; S.s+=d; S.dist+=d;
   const kmh=S.speed*3.6;
   if(S.s>TOTAL-80){ S.s=0; chunks.forEach((ch,i)=>{ch.userData.s0=i*CHUNK-CHUNK*.5; buildChunk(ch);}); toast('لفيت الدائري كله — بداية لفة جديدة'); }
 
+  // جزاء تعدية الإشارة الحمراء
+  if(tlPhase===0 && d>0){
+    for(const ch of chunks){ const a=ch.userData.tlS; if(!a) continue;
+      for(let i=0;i<a.length;i++){ const st=a[i];
+        if(st>sPrev && st<=S.s){
+          S.cash=Math.max(0,S.cash-15); S.health-=4; S.shake=Math.max(S.shake,.35);
+          crashSound(); toast('عديت الإشارة الحمراء — غرامة ١٥ ج.م'); updateHud();
+          if(S.health<=0){ S.health=0; updateHud(); return endGame('العربية باظت'); }
+        }
+      }
+    }
+  }
   // المقاطع
   let maxS0=-1e9; for(const ch of chunks) maxS0=Math.max(maxS0,ch.userData.s0);
   for(const ch of chunks){
